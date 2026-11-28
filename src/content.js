@@ -20,7 +20,11 @@
   };
 
   const HEADING = 'h3, [role="heading"]';
-  const REDDIT_LABEL = /^Reddit(\s*[·›•|-]\s*r\/[\w.-]+)?$/i;
+  // Case-sensitive on purpose: Google writes the site name as "Reddit", while a
+  // lowercase "reddit" is the query word (e.g. "Missing: reddit | Show results with: reddit").
+  const REDDIT_LABEL = /^Reddit(\s*[·›•|-]\s*r\/[\w.-]+)?$/;
+  // Places a "Reddit" word can appear that say nothing about the result's site.
+  const NOT_A_LABEL = 's, del, strike, a[href^="/search"], a[href*="google."][href*="/search"]';
   const SCAN_ROOTS = "#rso, #botstuff";
 
   const params = new URLSearchParams(location.search);
@@ -58,7 +62,13 @@
       if (/(^|\/\/|\s)(www\.|old\.)?reddit\.com/i.test(c.textContent)) out.push(c);
     });
     root.querySelectorAll("span, div").forEach((el) => {
-      if (el.childElementCount === 0 && REDDIT_LABEL.test(el.textContent.trim())) out.push(el);
+      if (
+        el.childElementCount === 0 &&
+        REDDIT_LABEL.test(el.textContent.trim()) &&
+        !el.closest(NOT_A_LABEL)
+      ) {
+        out.push(el);
+      }
     });
     return out;
   }
@@ -66,7 +76,22 @@
   // A bare "Reddit" label also shows up as a source chip inside Google's own
   // summary blocks. Those use div[role=heading]; real results have an <h3> title.
   function isWeakSignal(sig) {
-    return sig.tagName !== "A" && sig.tagName !== "CITE" && /^Reddit$/i.test(sig.textContent.trim());
+    return sig.tagName !== "A" && sig.tagName !== "CITE" && sig.textContent.trim() === "Reddit";
+  }
+
+  // The result's address line ("https://pmc.ncbi.nlm.nih.gov › articles") names
+  // its site. If that's another site, the result isn't Reddit, whatever else it
+  // mentions. Reddit results show either a reddit.com address or no address at
+  // all ("30+ comments · 1 year ago").
+  function showsOtherSite(unit) {
+    const cite = unit.querySelector("cite");
+    // Needs an alphabetic TLD, so counts like "1.2K+ followers" aren't read as a domain.
+    const m = cite?.textContent
+      .trim()
+      .match(/^(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?=$|[\s/›:])/i);
+    if (!m) return false;
+    const h = m[1].toLowerCase();
+    return !(h === "reddit.com" || h.endsWith(".reddit.com") || h === "redd.it");
   }
 
   // From a signal element, climb to the first ancestor containing a `sel` title,
@@ -118,7 +143,7 @@
     document.querySelectorAll(SCAN_ROOTS).forEach((root) => {
       redditSignals(root).forEach((sig) => {
         const u = resultUnit(sig);
-        if (u) units.add(u);
+        if (u && !showsOtherSite(u)) units.add(u);
       });
     });
     // Document order, so the section keeps Google's ranking among Reddit results.
