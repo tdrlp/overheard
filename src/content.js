@@ -1,11 +1,14 @@
 // Content script for Google search result pages.
-// Finds Reddit results and either highlights them in place or gathers them into
-// a "Reddit results" section at the top of the results column.
+// 1. Finds Reddit results and either highlights them in place or gathers them
+//    into a "Reddit results" section at the top of the results column.
+// 2. For searches that suit Reddit, fetches Google's results for the same query
+//    plus "reddit" and adds the Reddit posts the page didn't already show, as
+//    "More from Reddit". The user's own query and results are left as they are.
 //
 // Google's class names are obfuscated and change often, so detection leans on
-// structure and visible text (the "Reddit · r/sub" site label, cite text, headings)
-// rather than class names. Result links are often opaque /goto?url=... redirects,
-// so the href alone can't be trusted to reveal the domain.
+// structure and visible text (the "Reddit · r/sub" site label, cite text,
+// linked titles) rather than class names. Result links are often opaque
+// /goto?url=... redirects, so the href alone can't be trusted to reveal the domain.
 //
 // Placement deliberately ignores ads and the AI Overview: both come and go (ad
 // blockers, A/B tests). The section is anchored to the top of #center_col, which
@@ -17,6 +20,7 @@
   const DEFAULTS = {
     mode: "highlight", // "off" | "highlight" | "section"
     aboveAI: false, // section mode: also go above an AI Overview that sits higher up
+    fetchMore: "smart", // "off" | "smart" | "always": add "More from Reddit"
   };
 
   // A result's title: a heading that is (or sits inside) a link. AI answers'
@@ -28,6 +32,11 @@
   // Places a "Reddit" word can appear that say nothing about the result's site.
   const NOT_A_LABEL = 's, del, strike, a[href^="/search"], a[href*="google."][href*="/search"]';
   const SCAN_ROOTS = "#rso, #botstuff";
+
+  const MORE_MAX = 5;
+  const MORE_CACHE_PREFIX = "rsg-more:";
+  const COOLDOWN_KEY = "rsg-more-cooldown";
+  const COOLDOWN_MS = 30 * 60 * 1000;
 
   const params = new URLSearchParams(location.search);
   const query = (params.get("q") || "").trim();
@@ -44,7 +53,7 @@
     return out;
   }
 
-  // ---------- Reddit result detection ----------
+  // ---------- Reddit result detection (works on the page or a fetched document) ----------
 
   function isRedditHost(href) {
     try {
@@ -152,8 +161,8 @@
     return card;
   }
 
-  function aiBlocks() {
-    return [...document.querySelectorAll("h1, h2, h3, strong, span, div")]
+  function aiBlocks(doc) {
+    return [...doc.querySelectorAll("h1, h2, h3, strong, span, div")]
       .filter(
         (n) =>
           n.childElementCount === 0 &&
@@ -167,11 +176,11 @@
       .filter((card) => !card.matches(PAGE_LEVEL) && !card.querySelector(PAGE_LEVEL));
   }
 
-  function findRedditUnits() {
+  function findRedditUnits(doc = document) {
     const units = new Set();
-    const ai = aiBlocks();
+    const ai = aiBlocks(doc);
     const inAI = (el) => ai.some((b) => b.contains(el) || el.contains(b));
-    document.querySelectorAll(SCAN_ROOTS).forEach((root) => {
+    doc.querySelectorAll(SCAN_ROOTS).forEach((root) => {
       redditSignals(root).forEach((sig) => {
         if (inAI(sig)) return;
         const u = resultUnit(sig);
@@ -184,6 +193,12 @@
     );
   }
 
+  function titleText(unit) {
+    const t = unit.querySelector(TITLE);
+    const heading = t?.matches("h3, [role='heading']") ? t : t?.closest("h3, [role='heading']");
+    return (heading || t)?.textContent.trim() || "";
+  }
+
   // ---------- Highlight mode ----------
 
   function applyHighlight(units) {
@@ -194,36 +209,51 @@
     document.querySelectorAll(".rsg-hit").forEach((u) => u.classList.remove("rsg-hit"));
   }
 
-  // ---------- Section mode ----------
+  // ---------- The section: moved results (section mode) + "More from Reddit" ----------
 
   const moved = new Map(); // unit -> placeholder comment at its original spot
   let section = null;
-  let list = null;
+  let titleEl = null;
   let countEl = null;
+  let noteEl = null;
+  let list = null; // moved Google results
+  let more = null; // "More from Reddit" wrapper
+  let moreHead = null;
+  let moreList = null;
+  let moreItems = []; // fetched posts, kept so the list survives mode switches
 
-  function buildSection() {
-    section = document.createElement("section");
-    section.className = "rsg-section";
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+
+  // Writing text, even the same text, is a DOM mutation, and mutations re-run
+  // the script; only write when it changes, or the observer loops forever.
+  function setText(node, text) {
+    if (node.textContent !== text) node.textContent = text;
+  }
+
+  function ensureSection() {
+    if (section) return;
+    section = el("section", "rsg-section");
     section.setAttribute("aria-label", "Reddit results");
 
-    const head = document.createElement("div");
-    head.className = "rsg-section-head";
-    const dot = document.createElement("span");
-    dot.className = "rsg-dot";
+    const head = el("div", "rsg-section-head");
+    const dot = el("span", "rsg-dot");
     dot.setAttribute("aria-hidden", "true");
-    const title = document.createElement("span");
-    title.className = "rsg-section-title";
-    title.textContent = "Reddit results";
-    countEl = document.createElement("span");
-    countEl.className = "rsg-section-count";
-    const note = document.createElement("span");
-    note.className = "rsg-section-note";
-    note.textContent = "Moved up by Reddit Surface";
-    head.append(dot, title, countEl, note);
+    titleEl = el("span", "rsg-section-title");
+    countEl = el("span", "rsg-section-count");
+    noteEl = el("span", "rsg-section-note");
+    head.append(dot, titleEl, countEl, noteEl);
 
-    list = document.createElement("div");
-    list.className = "rsg-section-list";
-    section.append(head, list);
+    list = el("div", "rsg-section-list");
+    more = el("div", "rsg-more");
+    moreHead = el("div", "rsg-more-head", "More from Reddit");
+    moreList = el("div", "rsg-more-list");
+    more.append(moreHead, moreList);
+    section.append(head, list, more);
   }
 
   function findGoogleAI() {
@@ -250,7 +280,7 @@
   function placeSection() {
     let anchor = anchorNode();
     if (!anchor) return false;
-    if (settings.aboveAI) {
+    if (settings.mode === "section" && settings.aboveAI) {
       const ai = findGoogleAI();
       // Only jump above the AI Overview when it renders above our anchor;
       // if Google moved it further down, we're already above it.
@@ -272,8 +302,8 @@
     });
   }
 
-  function applySection(units) {
-    if (!section) buildSection();
+  function moveIntoSection(units) {
+    ensureSection();
     const fresh = units.filter((u) => !moved.has(u) && !u.closest(".rsg-section"));
     fresh.forEach((u) => {
       const ph = document.createComment("rsg-moved");
@@ -282,24 +312,258 @@
       u.classList.add("rsg-hit");
       list.append(u);
     });
-    const total = list.children.length;
-    countEl.textContent = total ? String(total) : "";
-    if (!total) {
-      section.remove();
-      return;
-    }
-    if (!placeSection()) return;
     if (fresh.length) hideEmptiedBlocks();
   }
 
-  function clearSection() {
+  function restoreMoved() {
     moved.forEach((ph, u) => {
       if (ph.parentNode) ph.parentNode.replaceChild(u, ph);
       u.classList.remove("rsg-hit");
     });
     moved.clear();
     document.querySelectorAll(".rsg-emptied").forEach((b) => b.classList.remove("rsg-emptied"));
-    section?.remove();
+  }
+
+  // Show, hide and label the section for what it currently holds.
+  function renderSection() {
+    const movedCount = list ? list.children.length : 0;
+    const moreCount = settings.fetchMore === "off" ? 0 : moreItems.length;
+    if (settings.mode === "off" || movedCount + moreCount === 0) {
+      section?.remove();
+      return;
+    }
+    ensureSection();
+    if (moreList.children.length !== moreItems.length) renderMoreItems();
+    more.hidden = moreCount === 0;
+    // With moved results the section is "Reddit results" and the fetched ones get
+    // their own subheading; on its own (highlight mode) it's just "More from Reddit".
+    moreHead.hidden = movedCount === 0;
+    setText(titleEl, movedCount ? "Reddit results" : "More from Reddit");
+    setText(noteEl, movedCount ? "Moved up by Reddit Surface" : "Found by Reddit Surface");
+    setText(countEl, String(movedCount + moreCount));
+    // Match Google's link colour for the cards we build ourselves (light/dark themes).
+    // Use a regular web result's title (one with an address line), not a special
+    // block's heading, which can be a different colour.
+    const googleTitle = [...document.querySelectorAll(".rsg-section-list a h3, #rso a h3")].find((h) =>
+      h.closest(".rsg-hit, #rso > *")?.querySelector("cite")
+    );
+    const linkColor = googleTitle && getComputedStyle(googleTitle).color;
+    if (linkColor && section.style.getPropertyValue("--rsg-link") !== linkColor) {
+      section.style.setProperty("--rsg-link", linkColor);
+    }
+    placeSection();
+  }
+
+  // ---------- "More from Reddit": fetch Google's results for the query + "reddit" ----------
+
+  // Searches that clearly aren't looking for people's opinions or experiences.
+  const SKIP = new RegExp(
+    [
+      String.raw`\b(weather|forecast|temperature)\b`,
+      String.raw`\b(score|scores|standings|schedule|fixtures)\b`,
+      String.raw`\b(stock|share) price\b`,
+      String.raw`\bnear me\b`,
+      String.raw`\b(log ?in|sign ?in|sign ?up|account|download)\b`,
+      String.raw`\b(translate|translation|define|definition|meaning of|synonyms?)\b`,
+      String.raw`\b(directions|map of|time in|time zone|convert|converter|calculator)\b`,
+      String.raw`^[\d\s+\-*/().,=x^%$€£]+$`, // maths
+      String.raw`^\S+\.(com|org|net|io|ca|co|uk|de|gov|edu)(\/\S*)?$`, // a web address
+    ].join("|"),
+    "i"
+  );
+  // Searches where people's opinions and experiences tend to be the best answer.
+  const INTENT = new RegExp(
+    [
+      String.raw`\?$`,
+      String.raw`^(is|are|can|could|does|do|did|should|would|will|was|has|have|am)\b`,
+      String.raw`\b(how (to|do|does|can|should|long|much|often)|why (is|does|do|did|are|am|won't|can't|isn't|doesn't))\b`,
+      String.raw`\bwhat (is the best|are the best|should|do you|would you|to do|to buy|to expect)\b`,
+      String.raw`\b(best|worst|top \d+|vs\.?|versus|or|alternatives?|compared?|comparison)\b`,
+      String.raw`\b(recommend\w*|suggest\w*|review|reviews|worth it|worth buying|experiences?|opinions?|thoughts on|advice|tips|ideas|anyone)\b`,
+      String.raw`\b(not working|won't|doesn't work|problem|issue|error|fix|broken|stuck|help)\b`,
+      String.raw`\b(beginner|for a beginner|starter|budget|cheap|affordable)\b`,
+      String.raw`\b(things to do|where to|places to|ways to)\b`,
+    ].join("|"),
+    "i"
+  );
+  const FORUM_BLOCK = /^(Discussions and forums|What people are saying)$/;
+
+  function pageSignalsReddit() {
+    if (moved.size || document.querySelector(".rsg-hit")) return true;
+    return [...document.querySelectorAll(`${SCAN_ROOTS} span, ${SCAN_ROOTS} div`)].some(
+      (n) => n.childElementCount === 0 && FORUM_BLOCK.test(n.textContent.trim())
+    );
+  }
+
+  function wantsMore() {
+    if (settings.mode === "off" || settings.fetchMore === "off") return false;
+    const q = query.toLowerCase();
+    if (/\breddit\b|\bsite:/.test(q)) return false; // the page already is a Reddit search
+    if (settings.fetchMore === "always") return true;
+    if (SKIP.test(q)) return false;
+    // Google showing Reddit or a forum block is its own hint that people's
+    // answers fit this search.
+    return INTENT.test(q) || pageSignalsReddit();
+  }
+
+  function store(kind) {
+    try {
+      return kind === "session" ? window.sessionStorage : window.localStorage;
+    } catch {
+      return null;
+    }
+  }
+
+  function readCache() {
+    try {
+      const raw = store("session")?.getItem(MORE_CACHE_PREFIX + query);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function writeCache(items) {
+    try {
+      store("session")?.setItem(MORE_CACHE_PREFIX + query, JSON.stringify(items));
+    } catch {
+      /* storage full or blocked: fine, we just refetch next time */
+    }
+  }
+
+  function inCooldown() {
+    try {
+      return Date.now() < Number(store("local")?.getItem(COOLDOWN_KEY) || 0);
+    } catch {
+      return false;
+    }
+  }
+
+  function startCooldown() {
+    try {
+      store("local")?.setItem(COOLDOWN_KEY, String(Date.now() + COOLDOWN_MS));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function extractPost(unit) {
+    const t = unit.querySelector(TITLE);
+    const link = t?.closest("a[href]") || t?.querySelector("a[href]");
+    const title = titleText(unit);
+    if (!link || !title) return null;
+    let url;
+    try {
+      url = new URL(link.getAttribute("href"), location.origin).href;
+    } catch {
+      return null;
+    }
+
+    const leaves = [];
+    const walker = unit.ownerDocument.createTreeWalker(unit, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const text = walker.currentNode.textContent.replace(/\s+/g, " ").trim();
+      if (text && !walker.currentNode.parentElement.closest("script, style")) leaves.push(text);
+    }
+    const label = leaves.find((x) => /^Reddit\s*·\s*r\//.test(x));
+    const sub = (label || unit.textContent).match(/\br\/[A-Za-z0-9_]{2,21}\b/)?.[0] || "";
+    const cite = unit.querySelector("cite")?.textContent.replace(/\s+/g, " ").trim() || "";
+    const meta = /comment|answer|vote|ago|follower|member|post/i.test(cite) && !/:\/\//.test(cite) ? cite : "";
+
+    // Snippet: the text after the header lines, minus UI words.
+    const skip = new Set([title, label, cite, "Read more", "·", "Web results"]);
+    const lastHeader = Math.max(leaves.lastIndexOf(cite), leaves.lastIndexOf(label || "\u0000"), leaves.indexOf(title));
+    const snippet = leaves
+      .slice(lastHeader + 1)
+      .filter((x) => !skip.has(x) && !/^\d+\s+answers?$/i.test(x))
+      .join(" ")
+      .replace(/\s+([.,;:!?])/g, "$1")
+      .replace(/^[.,;:·\s]+/, "")
+      .slice(0, 220);
+
+    return { title, url, sub, meta, snippet };
+  }
+
+  function titleKey(t) {
+    return t
+      .toLowerCase()
+      .replace(/\s*:\s*r\/\w+\s*$/, "")
+      .replace(/(\.\.\.|…)\s*$/, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  }
+
+  function sameTitle(a, b) {
+    if (a === b) return true;
+    const [s, l] = a.length < b.length ? [a, b] : [b, a];
+    return s.length >= 15 && l.startsWith(s); // Google truncates long titles with "..."
+  }
+
+  async function fetchMorePosts() {
+    const cached = readCache();
+    if (cached) return cached;
+    if (inCooldown()) return [];
+
+    const url = new URL("/search", location.origin);
+    url.searchParams.set("q", `${query} reddit`);
+    for (const k of ["hl", "gl", "lr", "safe"]) if (params.get(k)) url.searchParams.set(k, params.get(k));
+
+    let html;
+    try {
+      const res = await fetch(url, { credentials: "same-origin" });
+      if (!res.ok || res.url.includes("/sorry/")) {
+        if (res.status === 429 || res.url.includes("/sorry/")) startCooldown();
+        return [];
+      }
+      html = await res.text();
+    } catch {
+      return [];
+    }
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    if (!doc.querySelector("#rso")) {
+      // Google's "unusual traffic" check instead of results: back off for a while.
+      if (/unusual traffic|captcha/i.test(html)) startCooldown();
+      return [];
+    }
+    const posts = findRedditUnits(doc).map(extractPost).filter(Boolean);
+    writeCache(posts);
+    return posts;
+  }
+
+  function renderMoreItems() {
+    moreList.replaceChildren(
+      ...moreItems.map((p) => {
+        const item = el("div", "rsg-more-item");
+        const a = el("a", "rsg-more-title", p.title);
+        a.href = p.url;
+        const meta = el("div", "rsg-more-meta");
+        if (p.sub) meta.append(el("span", "rsg-sub", p.sub));
+        if (p.meta) meta.append(el("span", null, p.meta));
+        item.append(a, meta);
+        if (p.snippet) item.append(el("div", "rsg-more-snippet", p.snippet));
+        return item;
+      })
+    );
+  }
+
+  let moreState = "idle"; // "idle" | "loading" | "done"
+  async function maybeFetchMore() {
+    if (moreState !== "idle" || !wantsMore()) return;
+    moreState = "loading";
+    const posts = await fetchMorePosts();
+    moreState = "done";
+
+    // Skip posts the page already shows (in place or moved into the section).
+    const onPage = [...findRedditUnits(), ...moved.keys()].map((u) => titleKey(titleText(u)));
+    const seen = [];
+    moreItems = posts.filter((p) => {
+      const k = titleKey(p.title);
+      if (!k || onPage.some((o) => sameTitle(o, k)) || seen.some((s) => sameTitle(s, k))) return false;
+      seen.push(k);
+      return true;
+    }).slice(0, MORE_MAX);
+    if (section) renderMoreItems();
+    renderSection();
   }
 
   // ---------- Run + keep up with Google's lazy rendering ----------
@@ -307,15 +571,18 @@
   let currentMode = null;
   function run() {
     if (currentMode !== settings.mode) {
-      clearSection();
+      restoreMoved();
       clearHighlight();
       currentMode = settings.mode;
     }
-    if (settings.mode === "off") return;
-    const units = findRedditUnits();
-    document.documentElement.dataset.rsgCount = String(units.length + moved.size);
-    if (settings.mode === "section") applySection(units);
-    else applyHighlight(units);
+    if (settings.mode !== "off") {
+      const units = findRedditUnits();
+      document.documentElement.dataset.rsgCount = String(units.length + moved.size);
+      if (settings.mode === "section") moveIntoSection(units);
+      else applyHighlight(units);
+    }
+    renderSection();
+    maybeFetchMore();
   }
 
   let timer = null;
@@ -346,5 +613,12 @@
   }
 
   // Exposed for debugging from DevTools.
-  window.__rsg = { findRedditUnits, findGoogleAI, settings: () => settings, run };
+  window.__rsg = {
+    findRedditUnits,
+    findGoogleAI,
+    wantsMore,
+    moreItems: () => moreItems,
+    settings: () => settings,
+    run,
+  };
 })();

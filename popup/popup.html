@@ -25,6 +25,14 @@
     <label class="sub"><input type="checkbox" id="aboveAI" /> Also put them above Google's AI Overview</label>
   </fieldset>
 
+  <fieldset>
+    <legend>More from Reddit</legend>
+    <label><input type="radio" name="fetchMore" value="smart" /> For questions and opinion searches</label>
+    <label><input type="radio" name="fetchMore" value="always" /> For every search</label>
+    <label><input type="radio" name="fetchMore" value="off" /> Off</label>
+    <p class="hint">Adds Reddit posts Google didn't show, found by also searching your query with "reddit".</p>
+  </fieldset>
+
   <p class="note">Changes apply right away. Ads are never hidden or moved.</p>
   <script src="popup.js"></script>
 </body>

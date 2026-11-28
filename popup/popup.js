@@ -1,4 +1,4 @@
-const DEFAULTS = { mode: "highlight", aboveAI: false, target: "answers" };
+const DEFAULTS = { mode: "highlight", aboveAI: false, fetchMore: "smart", target: "answers" };
 
 const TARGETS = {
   answers: (q) => `https://www.reddit.com/answers/?q=${encodeURIComponent(q)}`,
@@ -10,6 +10,7 @@ const q = document.getElementById("q");
 const targetInputs = document.querySelectorAll('input[name="target"]');
 const modeInputs = document.querySelectorAll('input[name="mode"]');
 const aboveAI = document.getElementById("aboveAI");
+const fetchInputs = document.querySelectorAll('input[name="fetchMore"]');
 
 function syncAboveAI(mode) {
   aboveAI.disabled = mode !== "section";
@@ -21,6 +22,7 @@ chrome.storage.sync.get(DEFAULTS, (s) => {
   modeInputs.forEach((i) => (i.checked = i.value === mode));
   aboveAI.checked = s.aboveAI;
   syncAboveAI(mode);
+  fetchInputs.forEach((i) => (i.checked = i.value === s.fetchMore));
 });
 
 // Pre-fill with the Google query when the popup is opened on a results page.
@@ -63,3 +65,6 @@ modeInputs.forEach((i) =>
   })
 );
 aboveAI.addEventListener("change", () => chrome.storage.sync.set({ aboveAI: aboveAI.checked }));
+fetchInputs.forEach((i) =>
+  i.addEventListener("change", () => i.checked && chrome.storage.sync.set({ fetchMore: i.value }))
+);

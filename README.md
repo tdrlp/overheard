@@ -3,6 +3,7 @@
 A Chrome extension (Manifest V3) that makes Reddit easier to find in Google search:
 
 - **Highlights Reddit results** in place with an orange accent and a "Reddit" badge, or **groups them into a "Reddit results" section** at the top of the results.
+- **More from Reddit**: for searches that suit Reddit (questions, "best…", "… vs …", reviews, troubleshooting, or when Google itself shows Reddit or a forum block), the extension also runs your search with "reddit" added, in the background, and adds up to 5 Reddit posts the page didn't already show. Your own query and results stay as they are. Set it to smart (default), every search, or off.
 - **Popup search box**: click the extension icon, type a question, and open it in **Reddit Answers** or **Reddit Search** in a new tab. When you open it on a Google results page, it pre-fills that query. The last target you picked is remembered.
 - **Settings** (in the same popup): highlight in place, group at the top, or off; plus "also put them above Google's AI Overview" for the grouped mode.
 
@@ -21,12 +22,24 @@ After editing the code, click the reload icon on the extension's card and refres
 
 ```
 Google results page
- └─ src/content.js + content.css   finds Reddit results, highlights them or groups them at the top
+ └─ src/content.js + content.css   finds Reddit results, highlights them or groups them at the top,
+                                   and fetches "More from Reddit" (same-origin request to /search)
  popup/                            search box (opens reddit.com/answers or /search in a new tab)
                                    + settings, saved in chrome.storage.sync
 ```
 
-Permissions: `storage` for settings. `activeTab` is only used to read the current Google query to pre-fill the popup's search box, and only while you have the popup open. The extension makes no network requests of its own.
+Permissions: `storage` for settings. `activeTab` is only used to read the current Google query to pre-fill the popup's search box, and only while you have the popup open.
+
+Network: the only request the extension makes is the "More from Reddit" search, sent from the Google page to Google itself (`/search?q=<your query> reddit`, same language settings), so no new party sees your query. It runs at most once per results page, results are cached for the browser session, and if Google answers with its "unusual traffic" check the extension stops fetching for 30 minutes.
+
+### More from Reddit
+
+1. **Should this search get more Reddit?** Skipped when the query already mentions reddit or uses `site:`, and in smart mode for clearly factual or navigational searches (weather, scores, "near me", log in, maths, a web address, definitions). Otherwise it runs if the query looks like a question or opinion search (`?`, "is/are/should…", "how to", "why does", "best", "vs", "review", "worth it", "not working", "budget"…), or if Google already shows a Reddit result or a "Discussions and forums" / "What people are saying" block.
+2. **Fetch:** the same Google search with "reddit" added, parsed with the same Reddit detection as the page.
+3. **Merge:** posts already on the page are dropped (titles compared, allowing for Google's "..." truncation), and up to 5 are shown with their subreddit and activity ("20+ comments · 5 years ago"). Links are Google's own result links.
+4. **Show:** inside the "Reddit results" section in grouped mode, or as its own "More from Reddit" box at the top of the results in highlight mode.
+
+Automated requests to Google's results pages are a grey area under Google's terms, even when a person's own search triggers them, which is why it's limited to one request per page with a cooldown.
 
 ### Detecting Reddit results
 
