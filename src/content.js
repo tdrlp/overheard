@@ -19,7 +19,9 @@
     aboveAI: false, // section mode: also go above an AI Overview that sits higher up
   };
 
-  const HEADING = 'h3, [role="heading"]';
+  // A result's title: a heading that is (or sits inside) a link. AI answers'
+  // headings ("AI Mode replied:") aren't links, so they never count as titles.
+  const TITLE = 'a[href] h3, h3 a[href], a[href] [role="heading"], [role="heading"] a[href]';
   // Case-sensitive on purpose: Google writes the site name as "Reddit", while a
   // lowercase "reddit" is the query word (e.g. "Missing: reddit | Show results with: reddit").
   const REDDIT_LABEL = /^Reddit(\s*[·›•|-]\s*r\/[\w.-]+)?$/;
@@ -73,12 +75,6 @@
     return out;
   }
 
-  // A bare "Reddit" label also shows up as a source chip inside Google's own
-  // summary blocks. Those use div[role=heading]; real results have an <h3> title.
-  function isWeakSignal(sig) {
-    return sig.tagName !== "A" && sig.tagName !== "CITE" && sig.textContent.trim() === "Reddit";
-  }
-
   // The result's address line ("https://pmc.ncbi.nlm.nih.gov › articles") names
   // its site. If that's another site, the result isn't Reddit, whatever else it
   // mentions. Reddit results show either a reddit.com address or no address at
@@ -115,23 +111,22 @@
     return el;
   }
 
-  // Cards are defined by their <h3> result title. Sub-headings inside a card
-  // (e.g. "Top answer" in forum results, which use div[role=heading]) must not
-  // split it into several units, or the card gets two "Reddit" pills.
+  // A result card has exactly one linked title: an <h3> in regular results, a
+  // div[role=heading] in forum results ("Discussions and forums"). Unlinked
+  // headings ("Top answer", the "Reddit" source line, summary headings) don't
+  // count, so they can't split a card into several units (two pills per card).
+  // A signal whose nearest linked title is a group of several results, such as
+  // a "Reddit" citation chip in a summary block, isn't a result.
   function resultUnit(sig) {
-    const weak = isWeakSignal(sig);
-    if (weak) {
-      const near = climb(sig, HEADING);
-      if (!near || !near.querySelector("h3")) return null; // source chip in a summary block
-    }
-    return climb(sig, "h3") || (weak ? null : climb(sig, HEADING));
+    const u = climb(sig, TITLE);
+    return u && u.querySelectorAll(TITLE).length === 1 ? u : null;
   }
 
   // Safety net: if two units still nest, keep the outer card when it wraps just
   // that one result; if it wraps several, it's a group, so keep the inner ones.
   function dropNested(units) {
     const inner = (o) => units.filter((i) => i !== o && o.contains(i));
-    const isCard = (o) => inner(o).length <= 1 && o.querySelectorAll("h3").length <= 1;
+    const isCard = (o) => inner(o).length <= 1 && o.querySelectorAll(TITLE).length <= 1;
     return units.filter((u) => {
       if (inner(u).length && !isCard(u)) return false;
       return !units.some((o) => o !== u && o.contains(u) && isCard(o));
@@ -172,14 +167,6 @@
       .filter((card) => !card.matches(PAGE_LEVEL) && !card.querySelector(PAGE_LEVEL));
   }
 
-  // Real result cards have a clickable title. AI answers have headings that
-  // aren't links ("AI Mode replied:"), so this also catches them if the label
-  // text differs (e.g. Google in another language).
-  function hasLinkedTitle(unit) {
-    if (!unit.querySelector("h3")) return true; // role=heading layouts: no h3 to check
-    return !!unit.querySelector("a[href] h3, h3 a[href]");
-  }
-
   function findRedditUnits() {
     const units = new Set();
     const ai = aiBlocks();
@@ -188,7 +175,7 @@
       redditSignals(root).forEach((sig) => {
         if (inAI(sig)) return;
         const u = resultUnit(sig);
-        if (u && !inAI(u) && hasLinkedTitle(u) && !showsOtherSite(u)) units.add(u);
+        if (u && !inAI(u) && !showsOtherSite(u)) units.add(u);
       });
     });
     // Document order, so the section keeps Google's ranking among Reddit results.
@@ -281,7 +268,7 @@
     moved.forEach((ph) => {
       // Never hide #rso itself: only whole result blocks directly under it.
       const block = ph.parentNode?.closest?.("#rso > *");
-      if (block && !block.querySelector("h3")) block.classList.add("rsg-emptied");
+      if (block && !block.querySelector(TITLE)) block.classList.add("rsg-emptied");
     });
   }
 

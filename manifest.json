@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Reddit Surface for Google",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "Highlights Reddit results on Google or groups them at the top, and searches Reddit Answers or Reddit Search from the toolbar.",
   "permissions": ["storage", "activeTab"],
   "content_scripts": [
