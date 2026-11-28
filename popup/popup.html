@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Reddit Surface</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <h1><span class="logo"></span> Reddit Surface</h1>
+
+  <form id="search" autocomplete="off">
+    <input id="q" type="search" placeholder="Ask or search Reddit…" aria-label="Search Reddit" autofocus />
+    <div class="targets" role="radiogroup" aria-label="Where to search">
+      <label class="chip"><input type="radio" name="target" value="answers" /> Reddit Answers</label>
+      <label class="chip"><input type="radio" name="target" value="search" /> Reddit Search</label>
+    </div>
+    <button type="submit">Open on Reddit ↗</button>
+  </form>
+
+  <fieldset>
+    <legend>Reddit results on Google</legend>
+    <label><input type="radio" name="mode" value="highlight" /> Highlight them</label>
+    <label><input type="radio" name="mode" value="top" /> Highlight and move to top</label>
+    <label><input type="radio" name="mode" value="off" /> Leave as is</label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Reddit search panel</legend>
+    <label><input type="checkbox" id="panel" /> Show results from Reddit's search</label>
+    <label class="row">Posts to show
+      <select id="panelCount">
+        <option>3</option><option>5</option><option>6</option><option>8</option><option>10</option>
+      </select>
+    </label>
+  </fieldset>
+
+  <p class="note">Changes apply right away. Turning off "move to top" takes effect on the next search.</p>
+  <script src="popup.js"></script>
+</body>
+</html>

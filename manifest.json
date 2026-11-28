@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "Reddit Surface for Google",
+  "version": "0.1.0",
+  "description": "Highlights or lifts Reddit results on Google and adds a panel of results from Reddit's own search.",
+  "permissions": ["storage", "activeTab"],
+  "host_permissions": [
+    "https://www.reddit.com/*",
+    "https://old.reddit.com/*"
+  ],
+  "background": {
+    "service_worker": "src/background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.google.com/search*",
+        "https://www.google.ca/search*",
+        "https://www.google.co.uk/search*",
+        "https://www.google.com.au/search*"
+      ],
+      "js": ["src/content.js"],
+      "css": ["src/content.css"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_title": "Reddit Surface",
+    "default_popup": "popup/popup.html"
+  }
+}
