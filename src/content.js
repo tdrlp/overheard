@@ -69,12 +69,13 @@
     return sig.tagName !== "A" && sig.tagName !== "CITE" && /^Reddit$/i.test(sig.textContent.trim());
   }
 
-  // From a signal element, climb to the largest ancestor that still holds exactly
-  // one result heading. That is the result "card", and it stops before grouped
-  // blocks (e.g. "Discussions and forums") that hold several results.
-  function resultUnit(signal) {
+  // From a signal element, climb to the first ancestor containing a `sel` title,
+  // then on to the largest ancestor that still holds exactly one. That is the
+  // result "card"; it stops before grouped blocks (e.g. "Discussions and forums")
+  // that hold several results.
+  function climb(signal, sel) {
     let el = signal;
-    while (el && el.querySelectorAll(HEADING).length === 0) {
+    while (el && !el.querySelector(sel)) {
       if (el.matches?.(SCAN_ROOTS)) return null;
       el = el.parentElement;
     }
@@ -82,11 +83,34 @@
     while (
       el.parentElement &&
       !el.parentElement.matches(SCAN_ROOTS) &&
-      el.parentElement.querySelectorAll(HEADING).length === 1
+      el.parentElement.querySelectorAll(sel).length === 1
     ) {
       el = el.parentElement;
     }
     return el;
+  }
+
+  // Cards are defined by their <h3> result title. Sub-headings inside a card
+  // (e.g. "Top answer" in forum results, which use div[role=heading]) must not
+  // split it into several units, or the card gets two "Reddit" pills.
+  function resultUnit(sig) {
+    const weak = isWeakSignal(sig);
+    if (weak) {
+      const near = climb(sig, HEADING);
+      if (!near || !near.querySelector("h3")) return null; // source chip in a summary block
+    }
+    return climb(sig, "h3") || (weak ? null : climb(sig, HEADING));
+  }
+
+  // Safety net: if two units still nest, keep the outer card when it wraps just
+  // that one result; if it wraps several, it's a group, so keep the inner ones.
+  function dropNested(units) {
+    const inner = (o) => units.filter((i) => i !== o && o.contains(i));
+    const isCard = (o) => inner(o).length <= 1 && o.querySelectorAll("h3").length <= 1;
+    return units.filter((u) => {
+      if (inner(u).length && !isCard(u)) return false;
+      return !units.some((o) => o !== u && o.contains(u) && isCard(o));
+    });
   }
 
   function findRedditUnits() {
@@ -94,13 +118,13 @@
     document.querySelectorAll(SCAN_ROOTS).forEach((root) => {
       redditSignals(root).forEach((sig) => {
         const u = resultUnit(sig);
-        if (!u) return;
-        if (isWeakSignal(sig) && !u.querySelector("h3")) return;
-        units.add(u);
+        if (u) units.add(u);
       });
     });
     // Document order, so the section keeps Google's ranking among Reddit results.
-    return [...units].sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    return dropNested([...units]).sort((a, b) =>
+      a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
+    );
   }
 
   // ---------- Highlight mode ----------

@@ -27,6 +27,15 @@
   pointer-events: none;
 }
 
+/* Never stack a highlight inside another one (one pill per card). */
+.rsg-hit .rsg-hit {
+  background: none !important;
+  box-shadow: none;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+.rsg-hit .rsg-hit::after { content: none; }
+
 /* ---- Section mode: Reddit results gathered at the top ---- */
 .rsg-section {
   max-width: 652px;
