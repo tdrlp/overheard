@@ -1,4 +1,4 @@
-const DEFAULTS = { mode: "highlight", panel: true, panelCount: 6, target: "answers" };
+const DEFAULTS = { mode: "highlight", target: "answers" };
 
 const TARGETS = {
   answers: (q) => `https://www.reddit.com/answers/?q=${encodeURIComponent(q)}`,
@@ -9,15 +9,10 @@ const form = document.getElementById("search");
 const q = document.getElementById("q");
 const targetInputs = document.querySelectorAll('input[name="target"]');
 const modeInputs = document.querySelectorAll('input[name="mode"]');
-const panel = document.getElementById("panel");
-const panelCount = document.getElementById("panelCount");
 
 chrome.storage.sync.get(DEFAULTS, (s) => {
   targetInputs.forEach((i) => (i.checked = i.value === s.target));
   modeInputs.forEach((i) => (i.checked = i.value === s.mode));
-  panel.checked = s.panel;
-  panelCount.value = String(s.panelCount);
-  panelCount.disabled = !s.panel;
 });
 
 // Pre-fill with the Google query when the popup is opened on a results page.
@@ -54,11 +49,4 @@ targetInputs.forEach((i) =>
 );
 modeInputs.forEach((i) =>
   i.addEventListener("change", () => i.checked && chrome.storage.sync.set({ mode: i.value }))
-);
-panel.addEventListener("change", () => {
-  panelCount.disabled = !panel.checked;
-  chrome.storage.sync.set({ panel: panel.checked });
-});
-panelCount.addEventListener("change", () =>
-  chrome.storage.sync.set({ panelCount: Number(panelCount.value) })
 );

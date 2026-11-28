@@ -1,6 +1,5 @@
 // Content script for Google search result pages.
-// 1. Finds Reddit results and highlights them or lifts them to the top.
-// 2. Adds a "From Reddit" panel built from Reddit's own search.
+// Finds Reddit results and highlights them or lifts them to the top.
 //
 // Google's class names are obfuscated and change often, so detection leans on
 // structure and visible text (the "Reddit · r/sub" site label, cite text, headings)
@@ -12,8 +11,6 @@
 
   const DEFAULTS = {
     mode: "highlight", // "off" | "highlight" | "top"
-    panel: true,
-    panelCount: 6,
   };
 
   const HEADING = 'h3, [role="heading"]';
@@ -84,7 +81,6 @@
     const units = new Set();
     document.querySelectorAll(SCAN_ROOTS).forEach((root) => {
       redditSignals(root).forEach((sig) => {
-        if (sig.closest(".rsg-panel")) return;
         const u = resultUnit(sig);
         if (!u) return;
         if (isWeakSignal(sig) && !u.querySelector("h3")) return;
@@ -125,126 +121,16 @@
     return units;
   }
 
-  // ---------- "From Reddit" panel ----------
-
-  function el(tag, attrs = {}, ...kids) {
-    const n = document.createElement(tag);
-    for (const [k, v] of Object.entries(attrs)) {
-      if (k === "class") n.className = v;
-      else if (k === "text") n.textContent = v;
-      else n.setAttribute(k, v);
-    }
-    kids.flat().forEach((k) => k != null && n.append(k));
-    return n;
-  }
-
-  function ago(ms) {
-    if (!ms) return "";
-    const d = (Date.now() - ms) / 86400000;
-    if (d < 1) return "today";
-    if (d < 30) return `${Math.floor(d)}d ago`;
-    if (d < 365) return `${Math.floor(d / 30)}mo ago`;
-    return `${Math.floor(d / 365)}y ago`;
-  }
-
-  function fmt(n) {
-    return n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n);
-  }
-
-  const redditSearchUrl = `https://www.reddit.com/search/?q=${encodeURIComponent(query)}`;
-
-  function buildPanel() {
-    const body = el("div", { class: "rsg-panel-body" }, el("div", { class: "rsg-muted", text: "Searching Reddit…" }));
-    const panel = el(
-      "section",
-      { class: "rsg-panel", "aria-label": "Results from Reddit" },
-      el(
-        "header",
-        { class: "rsg-panel-head" },
-        el("span", { class: "rsg-logo", "aria-hidden": "true" }),
-        el("strong", { text: "From Reddit search" }),
-        el("a", { class: "rsg-link", href: redditSearchUrl, target: "_blank", rel: "noopener", text: "See all on Reddit ↗" })
-      ),
-      body
-    );
-    return { panel, body };
-  }
-
-  function renderPosts(body, res) {
-    body.replaceChildren();
-    if (!res || !res.ok) {
-      body.append(
-        el("div", { class: "rsg-muted", text: "Couldn't load Reddit results." }),
-        el("div", { class: "rsg-muted rsg-small", text: (res?.errors || ["no response"]).join(" · ") }),
-        el("div", { class: "rsg-muted rsg-small", text: "Signing in to reddit.com in this browser usually fixes this." })
-      );
-      return;
-    }
-    if (!res.posts.length) {
-      body.append(el("div", { class: "rsg-muted", text: "No Reddit posts matched this search." }));
-      return;
-    }
-    const list = el("ol", { class: "rsg-list" });
-    res.posts.forEach((p) => {
-      list.append(
-        el(
-          "li",
-          { class: "rsg-item" },
-          el("a", { class: "rsg-title", href: p.url, text: p.title }),
-          el(
-            "div",
-            { class: "rsg-meta" },
-            el("span", { class: "rsg-sub", text: p.subreddit }),
-            el("span", { text: `▲ ${fmt(p.score)}` }),
-            el("span", { text: `${fmt(p.comments)} comments` }),
-            el("span", { text: ago(p.created) }),
-            p.nsfw ? el("span", { class: "rsg-nsfw", text: "NSFW" }) : null
-          ),
-          p.snippet ? el("div", { class: "rsg-snippet", text: p.snippet }) : null
-        )
-      );
-    });
-    body.append(list);
-  }
-
-  let panelEl = null;
-  function syncPanel() {
-    if (!settings.panel) {
-      panelEl?.remove();
-      panelEl = null;
-      return;
-    }
-    if (panelEl?.isConnected) return;
-    const rso = document.querySelector("#rso");
-    if (!rso) return;
-    const { panel, body } = buildPanel();
-    panelEl = panel;
-    rso.parentElement.insertBefore(panel, rso);
-    if (!hasChrome) {
-      renderPosts(body, { ok: false, errors: ["extension APIs unavailable (test harness)"] });
-      return;
-    }
-    chrome.runtime.sendMessage({ type: "redditSearch", q: query, limit: settings.panelCount }, (res) => {
-      if (chrome.runtime.lastError) res = { ok: false, errors: [chrome.runtime.lastError.message] };
-      renderPosts(body, res);
-    });
-  }
-
   // ---------- Run + keep up with Google's lazy rendering ----------
-
-  function run() {
-    applyResults();
-    syncPanel();
-  }
 
   let timer = null;
   function schedule() {
     clearTimeout(timer);
-    timer = setTimeout(run, 250);
+    timer = setTimeout(applyResults, 250);
   }
 
   function start() {
-    run();
+    applyResults();
     new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
   }
 
@@ -256,11 +142,7 @@
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== "sync") return;
       for (const [k, v] of Object.entries(changes)) settings[k] = v.newValue;
-      if ("panelCount" in changes) {
-        panelEl?.remove();
-        panelEl = null;
-      }
-      run();
+      applyResults();
     });
   } else {
     start();

@@ -3,9 +3,8 @@
 A Chrome extension (Manifest V3) that makes Reddit easier to find in Google search:
 
 - **Highlights Reddit results** with an orange accent and a "Reddit" badge, or **moves them to the top** of the results.
-- **Adds a "From Reddit search" panel** above the results, showing posts from Reddit's own search (subreddit, score, comment count, age). Each post links straight to the thread.
 - **Popup search box**: click the extension icon, type a question, and open it in **Reddit Answers** or **Reddit Search** in a new tab. When you open it on a Google results page, it pre-fills that query. The last target you picked is remembered.
-- **Settings** (in the same popup): highlight, highlight and move to top, or off; panel on/off; number of posts.
+- **Settings** (in the same popup): highlight, highlight and move to top, or off.
 
 ## Install (unpacked, for testing)
 
@@ -20,16 +19,12 @@ After editing the code, click the reload icon on the extension's card and refres
 
 ```
 Google results page
- └─ src/content.js + content.css   finds Reddit results, highlights/moves them, draws the panel
-        │ chrome.runtime.sendMessage({type: "redditSearch", q})
-        ▼
- src/background.js                 calls reddit.com/search.json with the user's Reddit cookies,
-                                   falls back to old.reddit.com, caches for 10 minutes
+ └─ src/content.js + content.css   finds Reddit results, highlights or moves them
  popup/                            search box (opens reddit.com/answers or /search in a new tab)
                                    + settings, saved in chrome.storage.sync
 ```
 
-The `activeTab` permission is only used to read the current Google query to pre-fill the popup's search box, and only while you have the popup open.
+Permissions: `storage` for settings. `activeTab` is only used to read the current Google query to pre-fill the popup's search box, and only while you have the popup open. The extension makes no network requests of its own.
 
 ### Detecting Reddit results
 
@@ -43,10 +38,6 @@ From each of those, the script climbs up to the largest element that still conta
 
 "Move to top" only moves whole top-level result blocks inside `#rso`. Reddit items inside grouped blocks are highlighted where they are.
 
-### Reddit search data
-
-`https://www.reddit.com/search.json` returns 403 to anonymous, non-browser requests. The background worker sends the request with the user's Reddit cookies, which usually gets through. If the panel shows an error, signing in to reddit.com in the same Chrome profile is the first thing to try.
-
 ## Known limits
 
 - Only `google.com`, `google.ca`, `google.co.uk` and `google.com.au` are matched. Add more in `manifest.json`.
@@ -54,7 +45,15 @@ From each of those, the script climbs up to the largest element that still conta
 - Moved results can visibly jump just after the page loads.
 - Google changes its results markup often, so detection will need upkeep. `window.__rsg.findRedditUnits()` in DevTools shows what's being detected.
 
-## Future prototype: Google AI / Reddit Answers toggle
+## Parked ideas
+
+### Reddit search panel (blocked: needs official API access)
+
+A "From Reddit search" panel above the Google results, listing posts from Reddit's own search. It was built in the first commit (`bc1082c`, see `src/background.js` there) and fetched `reddit.com/search.json` using the user's Reddit login.
+
+It didn't work: Reddit answers `search.json` with "You've been blocked by network security" (HTTP 403), even in a normal Chrome tab and even when logged in. Reading Reddit's HTML search page instead would work, but scraping it goes against Reddit's terms. The proper route is Reddit's official Data API, which requires Reddit's approval for new apps.
+
+### Google AI / Reddit Answers toggle
 
 The plan is a switch above Google's AI Overview that swaps it for **Reddit Answers** (Reddit's own AI search) for the same query.
 
@@ -65,4 +64,6 @@ What we know so far:
 - A plain link to Reddit Answers adds little value. The fallback would be our own summary of the top Reddit threads, made with an LLM.
 - Google's AI Overview sits outside `#center_col`. The reliable way to find it is its "AI Overview" heading text (English only).
 
-Next step: a minimal test extension that only embeds Reddit Answers on a Google page, to see whether the frame works at all.
+### Reddit results in place of ads
+
+Google's sponsored blocks sit in `#tads` (top) and `#bottomads` (bottom; currently inside `#rso`), plus "Sponsored products" carousels. A "Reddit Results" section could take the top ad slot, with ads either hidden or kept below it. Hiding ads should stay opt-in.
