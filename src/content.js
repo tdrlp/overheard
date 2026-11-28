@@ -138,12 +138,57 @@
     });
   }
 
+  // Google's AI Overview / AI Mode answers cite Reddit and can render inside the
+  // results list (Google A/B tests this). They're Google's content, not a Reddit
+  // result, so signals inside them are ignored.
+  const AI_LABEL = /^(AI Overview|AI Mode\b.*)$/;
+
+  const PAGE_LEVEL = `${SCAN_ROOTS}, #center_col, #rcnt, #cnt, main, body`;
+
+  function aiCard(label) {
+    let card = label;
+    while (
+      card.parentElement &&
+      !card.parentElement.matches(PAGE_LEVEL) &&
+      card.textContent.trim().length < 400
+    ) {
+      card = card.parentElement;
+    }
+    return card;
+  }
+
+  function aiBlocks() {
+    return [...document.querySelectorAll("h1, h2, h3, strong, span, div")]
+      .filter(
+        (n) =>
+          n.childElementCount === 0 &&
+          AI_LABEL.test(n.textContent.trim()) &&
+          // Not the "AI Mode" tab in the search navigation bar, or our own section.
+          !n.closest('a[href], [role="navigation"], .rsg-section')
+      )
+      .map(aiCard)
+      // An AI answer never wraps the results list; if the climb got that far,
+      // the label wasn't an AI answer, so ignore it rather than hide every result.
+      .filter((card) => !card.matches(PAGE_LEVEL) && !card.querySelector(PAGE_LEVEL));
+  }
+
+  // Real result cards have a clickable title. AI answers have headings that
+  // aren't links ("AI Mode replied:"), so this also catches them if the label
+  // text differs (e.g. Google in another language).
+  function hasLinkedTitle(unit) {
+    if (!unit.querySelector("h3")) return true; // role=heading layouts: no h3 to check
+    return !!unit.querySelector("a[href] h3, h3 a[href]");
+  }
+
   function findRedditUnits() {
     const units = new Set();
+    const ai = aiBlocks();
+    const inAI = (el) => ai.some((b) => b.contains(el) || el.contains(b));
     document.querySelectorAll(SCAN_ROOTS).forEach((root) => {
       redditSignals(root).forEach((sig) => {
+        if (inAI(sig)) return;
         const u = resultUnit(sig);
-        if (u && !showsOtherSite(u)) units.add(u);
+        if (u && !inAI(u) && hasLinkedTitle(u) && !showsOtherSite(u)) units.add(u);
       });
     });
     // Document order, so the section keeps Google's ranking among Reddit results.
@@ -199,8 +244,7 @@
       (n) => n.childElementCount === 0 && /^AI Overview$/i.test(n.textContent.trim()) && !n.closest(".rsg-section")
     );
     if (!label) return null;
-    let card = label;
-    while (card.parentElement && card.textContent.trim().length < 400) card = card.parentElement;
+    const card = aiCard(label);
     if (card === document.body || card.matches("#rcnt, #center_col, #rso, main")) return null;
     return card;
   }
