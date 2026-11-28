@@ -1,9 +1,10 @@
 :root {
   --rsg-orange: #ff4500;
   --rsg-tint: rgba(255, 69, 0, 0.06);
+  --rsg-border: rgba(127, 127, 127, 0.28);
 }
 
-/* ---- Highlighted Reddit results ---- */
+/* ---- Highlight mode: Reddit results stay in place ---- */
 .rsg-hit {
   position: relative;
   background: var(--rsg-tint) !important;
@@ -25,3 +26,55 @@
   border-radius: 999px;
   pointer-events: none;
 }
+
+/* ---- Section mode: Reddit results gathered at the top ---- */
+.rsg-section {
+  max-width: 652px;
+  box-sizing: border-box;
+  margin: 0 0 28px -16px;
+  padding: 12px 16px 6px;
+  border: 1px solid var(--rsg-border);
+  border-left: 3px solid var(--rsg-orange);
+  border-radius: 14px;
+  background: var(--rsg-tint);
+}
+.rsg-section-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 14px/1.2 Arial, sans-serif;
+  margin-bottom: 10px;
+}
+.rsg-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--rsg-orange);
+  flex: none;
+}
+.rsg-section-title { font-weight: 700; font-size: 16px; }
+.rsg-section-count {
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--rsg-orange);
+  border-radius: 999px;
+  padding: 2px 7px;
+}
+.rsg-section-count:empty { display: none; }
+.rsg-section-note { margin-left: auto; font-size: 12px; opacity: 0.6; }
+
+/* Results inside the section: the section already says "Reddit". */
+.rsg-section .rsg-hit {
+  background: none !important;
+  box-shadow: none;
+  border-radius: 0;
+  padding: 10px 0 !important;
+  margin: 0 !important;
+  border-top: 1px solid var(--rsg-border);
+}
+.rsg-section .rsg-hit:first-child { border-top: 0; padding-top: 0 !important; }
+.rsg-section .rsg-hit::after { content: none; }
+
+/* Grouped blocks left empty after their Reddit results moved up. */
+.rsg-emptied { display: none !important; }

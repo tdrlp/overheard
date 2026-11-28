@@ -1,16 +1,22 @@
 // Content script for Google search result pages.
-// Finds Reddit results and highlights them or lifts them to the top.
+// Finds Reddit results and either highlights them in place or gathers them into
+// a "Reddit results" section at the top of the results column.
 //
 // Google's class names are obfuscated and change often, so detection leans on
 // structure and visible text (the "Reddit · r/sub" site label, cite text, headings)
 // rather than class names. Result links are often opaque /goto?url=... redirects,
 // so the href alone can't be trusted to reveal the domain.
+//
+// Placement deliberately ignores ads and the AI Overview: both come and go (ad
+// blockers, A/B tests). The section is anchored to the top of #center_col, which
+// exists on every results page, so Reddit is always the first block of results.
 
 (() => {
   "use strict";
 
   const DEFAULTS = {
-    mode: "highlight", // "off" | "highlight" | "top"
+    mode: "highlight", // "off" | "highlight" | "section"
+    aboveAI: false, // section mode: also go above an AI Overview that sits higher up
   };
 
   const HEADING = 'h3, [role="heading"]';
@@ -25,6 +31,12 @@
 
   let settings = { ...DEFAULTS };
   const hasChrome = typeof chrome !== "undefined" && !!chrome.storage;
+
+  function normalize(s) {
+    const out = { ...DEFAULTS, ...s };
+    if (out.mode === "top") out.mode = "section"; // v0.1 setting name
+    return out;
+  }
 
   // ---------- Reddit result detection ----------
 
@@ -87,67 +99,172 @@
         units.add(u);
       });
     });
-    return [...units];
+    // Document order, so the section keeps Google's ranking among Reddit results.
+    return [...units].sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
   }
 
-  function applyResults() {
-    const units = findRedditUnits();
-    document.documentElement.dataset.rsgCount = String(units.length);
+  // ---------- Highlight mode ----------
 
-    if (settings.mode === "off") {
-      document.querySelectorAll(".rsg-hit").forEach((u) => u.classList.remove("rsg-hit"));
-      return units;
-    }
+  function applyHighlight(units) {
     units.forEach((u) => u.classList.add("rsg-hit"));
+  }
 
-    if (settings.mode === "top") {
-      const rso = document.querySelector("#rso");
-      if (rso) {
-        // Only move whole top-level blocks; items inside grouped blocks stay put.
-        const movable = units
-          .map((u) => (u.parentElement === rso ? u : u.closest("#rso > *")))
-          .filter((b, i, arr) => b && arr.indexOf(b) === i)
-          .filter((b) => b.querySelectorAll(HEADING).length === 1 && !b.dataset.rsgMoved);
-        // Insert after any blocks already moved, so original Reddit order is kept.
-        const moved = rso.querySelectorAll(':scope > [data-rsg-moved="1"]');
-        let ref = moved.length ? moved[moved.length - 1].nextElementSibling : rso.firstElementChild;
-        movable.forEach((b) => {
-          b.dataset.rsgMoved = "1";
-          rso.insertBefore(b, ref);
-          ref = b.nextElementSibling;
-        });
-      }
+  function clearHighlight() {
+    document.querySelectorAll(".rsg-hit").forEach((u) => u.classList.remove("rsg-hit"));
+  }
+
+  // ---------- Section mode ----------
+
+  const moved = new Map(); // unit -> placeholder comment at its original spot
+  let section = null;
+  let list = null;
+  let countEl = null;
+
+  function buildSection() {
+    section = document.createElement("section");
+    section.className = "rsg-section";
+    section.setAttribute("aria-label", "Reddit results");
+
+    const head = document.createElement("div");
+    head.className = "rsg-section-head";
+    const dot = document.createElement("span");
+    dot.className = "rsg-dot";
+    dot.setAttribute("aria-hidden", "true");
+    const title = document.createElement("span");
+    title.className = "rsg-section-title";
+    title.textContent = "Reddit results";
+    countEl = document.createElement("span");
+    countEl.className = "rsg-section-count";
+    const note = document.createElement("span");
+    note.className = "rsg-section-note";
+    note.textContent = "Moved up by Reddit Surface";
+    head.append(dot, title, countEl, note);
+
+    list = document.createElement("div");
+    list.className = "rsg-section-list";
+    section.append(head, list);
+  }
+
+  function findGoogleAI() {
+    const label = [...document.querySelectorAll("h1, h2, strong, span, div")].find(
+      (n) => n.childElementCount === 0 && /^AI Overview$/i.test(n.textContent.trim()) && !n.closest(".rsg-section")
+    );
+    if (!label) return null;
+    let card = label;
+    while (card.parentElement && card.textContent.trim().length < 400) card = card.parentElement;
+    if (card === document.body || card.matches("#rcnt, #center_col, #rso, main")) return null;
+    return card;
+  }
+
+  // Where the section should sit: the first block of #center_col (above top ads
+  // when Google renders them), falling back to just above the organic results.
+  function anchorNode() {
+    const col = document.querySelector("#center_col");
+    if (col) {
+      const first = [...col.children].find((c) => c !== section && !/^(STYLE|SCRIPT|LINK)$/.test(c.tagName));
+      if (first) return first;
     }
-    return units;
+    return document.querySelector("#rso");
+  }
+
+  function placeSection() {
+    let anchor = anchorNode();
+    if (!anchor) return false;
+    if (settings.aboveAI) {
+      const ai = findGoogleAI();
+      // Only jump above the AI Overview when it renders above our anchor;
+      // if Google moved it further down, we're already above it.
+      if (ai && ai.compareDocumentPosition(anchor) & Node.DOCUMENT_POSITION_FOLLOWING) anchor = ai;
+    }
+    if (section.nextElementSibling !== anchor || section.parentElement !== anchor.parentElement) {
+      anchor.parentElement.insertBefore(section, anchor);
+    }
+    return true;
+  }
+
+  // Grouped blocks whose results all moved into the section would otherwise
+  // leave an empty header ("Discussions and forums") behind.
+  function hideEmptiedBlocks() {
+    moved.forEach((ph) => {
+      // Never hide #rso itself: only whole result blocks directly under it.
+      const block = ph.parentNode?.closest?.("#rso > *");
+      if (block && !block.querySelector("h3")) block.classList.add("rsg-emptied");
+    });
+  }
+
+  function applySection(units) {
+    if (!section) buildSection();
+    const fresh = units.filter((u) => !moved.has(u) && !u.closest(".rsg-section"));
+    fresh.forEach((u) => {
+      const ph = document.createComment("rsg-moved");
+      u.parentNode.insertBefore(ph, u);
+      moved.set(u, ph);
+      u.classList.add("rsg-hit");
+      list.append(u);
+    });
+    const total = list.children.length;
+    countEl.textContent = total ? String(total) : "";
+    if (!total) {
+      section.remove();
+      return;
+    }
+    if (!placeSection()) return;
+    if (fresh.length) hideEmptiedBlocks();
+  }
+
+  function clearSection() {
+    moved.forEach((ph, u) => {
+      if (ph.parentNode) ph.parentNode.replaceChild(u, ph);
+      u.classList.remove("rsg-hit");
+    });
+    moved.clear();
+    document.querySelectorAll(".rsg-emptied").forEach((b) => b.classList.remove("rsg-emptied"));
+    section?.remove();
   }
 
   // ---------- Run + keep up with Google's lazy rendering ----------
 
+  let currentMode = null;
+  function run() {
+    if (currentMode !== settings.mode) {
+      clearSection();
+      clearHighlight();
+      currentMode = settings.mode;
+    }
+    if (settings.mode === "off") return;
+    const units = findRedditUnits();
+    document.documentElement.dataset.rsgCount = String(units.length + moved.size);
+    if (settings.mode === "section") applySection(units);
+    else applyHighlight(units);
+  }
+
   let timer = null;
   function schedule() {
     clearTimeout(timer);
-    timer = setTimeout(applyResults, 250);
+    timer = setTimeout(run, 250);
   }
 
   function start() {
-    applyResults();
+    run();
     new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
   }
 
   if (hasChrome) {
     chrome.storage.sync.get(DEFAULTS, (s) => {
-      settings = { ...DEFAULTS, ...s };
+      settings = normalize(s);
       start();
     });
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== "sync") return;
-      for (const [k, v] of Object.entries(changes)) settings[k] = v.newValue;
-      applyResults();
+      const next = { ...settings };
+      for (const [k, v] of Object.entries(changes)) next[k] = v.newValue;
+      settings = normalize(next);
+      run();
     });
   } else {
     start();
   }
 
   // Exposed for debugging from DevTools.
-  window.__rsg = { findRedditUnits, settings: () => settings };
+  window.__rsg = { findRedditUnits, findGoogleAI, settings: () => settings, run };
 })();

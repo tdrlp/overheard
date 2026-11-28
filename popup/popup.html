@@ -19,12 +19,13 @@
 
   <fieldset>
     <legend>Reddit results on Google</legend>
-    <label><input type="radio" name="mode" value="highlight" /> Highlight them</label>
-    <label><input type="radio" name="mode" value="top" /> Highlight and move to top</label>
+    <label><input type="radio" name="mode" value="highlight" /> Highlight them in place</label>
+    <label><input type="radio" name="mode" value="section" /> Group them at the top of the results</label>
     <label><input type="radio" name="mode" value="off" /> Leave as is</label>
+    <label class="sub"><input type="checkbox" id="aboveAI" /> Also put them above Google's AI Overview</label>
   </fieldset>
 
-  <p class="note">Changes apply right away. Turning off "move to top" takes effect on the next search.</p>
+  <p class="note">Changes apply right away. Ads are never hidden or moved.</p>
   <script src="popup.js"></script>
 </body>
 </html>

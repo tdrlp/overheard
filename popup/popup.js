@@ -1,4 +1,4 @@
-const DEFAULTS = { mode: "highlight", target: "answers" };
+const DEFAULTS = { mode: "highlight", aboveAI: false, target: "answers" };
 
 const TARGETS = {
   answers: (q) => `https://www.reddit.com/answers/?q=${encodeURIComponent(q)}`,
@@ -9,10 +9,18 @@ const form = document.getElementById("search");
 const q = document.getElementById("q");
 const targetInputs = document.querySelectorAll('input[name="target"]');
 const modeInputs = document.querySelectorAll('input[name="mode"]');
+const aboveAI = document.getElementById("aboveAI");
+
+function syncAboveAI(mode) {
+  aboveAI.disabled = mode !== "section";
+}
 
 chrome.storage.sync.get(DEFAULTS, (s) => {
+  const mode = s.mode === "top" ? "section" : s.mode; // v0.1 setting name
   targetInputs.forEach((i) => (i.checked = i.value === s.target));
-  modeInputs.forEach((i) => (i.checked = i.value === s.mode));
+  modeInputs.forEach((i) => (i.checked = i.value === mode));
+  aboveAI.checked = s.aboveAI;
+  syncAboveAI(mode);
 });
 
 // Pre-fill with the Google query when the popup is opened on a results page.
@@ -48,5 +56,10 @@ targetInputs.forEach((i) =>
   })
 );
 modeInputs.forEach((i) =>
-  i.addEventListener("change", () => i.checked && chrome.storage.sync.set({ mode: i.value }))
+  i.addEventListener("change", () => {
+    if (!i.checked) return;
+    syncAboveAI(i.value);
+    chrome.storage.sync.set({ mode: i.value });
+  })
 );
+aboveAI.addEventListener("change", () => chrome.storage.sync.set({ aboveAI: aboveAI.checked }));
