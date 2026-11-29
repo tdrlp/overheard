@@ -1,12 +1,13 @@
 import { TARGETS, REDDIT_ACCESS, ensureAnswersScript, queueAsk, googleQuery } from "../src/reddit-links.js";
 
-const DEFAULTS = { mode: "highlight", aboveAI: false, fetchMore: "smart", target: "answers" };
+const DEFAULTS = { mode: "highlight", aboveAI: false, fetchMore: "smart", redditTab: true, target: "answers" };
 
 const form = document.getElementById("search");
 const q = document.getElementById("q");
 const targetInputs = document.querySelectorAll('input[name="target"]');
 const modeInputs = document.querySelectorAll('input[name="mode"]');
 const aboveAI = document.getElementById("aboveAI");
+const redditTab = document.getElementById("redditTab");
 const fetchInputs = document.querySelectorAll('input[name="fetchMore"]');
 const shortcut = document.getElementById("shortcut");
 
@@ -20,6 +21,7 @@ chrome.storage.sync.get(DEFAULTS, (s) => {
   modeInputs.forEach((i) => (i.checked = i.value === mode));
   aboveAI.checked = s.aboveAI;
   syncAboveAI(mode);
+  redditTab.checked = s.redditTab;
   fetchInputs.forEach((i) => (i.checked = i.value === s.fetchMore));
 });
 
@@ -75,6 +77,7 @@ modeInputs.forEach((i) =>
   })
 );
 aboveAI.addEventListener("change", () => chrome.storage.sync.set({ aboveAI: aboveAI.checked }));
+redditTab.addEventListener("change", () => chrome.storage.sync.set({ redditTab: redditTab.checked }));
 fetchInputs.forEach((i) =>
   i.addEventListener("change", () => i.checked && chrome.storage.sync.set({ fetchMore: i.value }))
 );

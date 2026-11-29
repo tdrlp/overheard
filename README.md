@@ -4,7 +4,8 @@ A Chrome extension (Manifest V3) that makes Reddit easier to find in Google sear
 
 - **Highlights Reddit results** in place with an orange accent and a "Reddit" badge, or **groups them into a "Reddit results" section** at the top of the results.
 - **More from Reddit**: for searches that suit Reddit (questions, "best…", "… vs …", reviews, troubleshooting, or when Google itself shows Reddit or a forum block), the extension also runs your search with "reddit" added, in the background, and shows up to 5 Reddit posts the page didn't already show in a **side panel right of the results** that follows you as you scroll. Google's results keep their order. Set it to smart (default), every search, or off.
-- **Reddit sources in the AI Overview**: the Reddit posts Google's AI Overview cites get an orange outline, both the cards in its source list and the inline citation chips. Nothing in the Overview is moved.
+- **Reddit sources in the AI Overview**: the Reddit posts Google's AI Overview cites get an orange outline, both the cards in its source list and the inline citation chips, and a line above the source list says how many of its sources are Reddit ("2 of 8 sources are from Reddit"). Nothing in the Overview is moved. Works with Google in 13 languages.
+- **"Reddit" tab**: a tab next to Google's All / Images / News that reruns your search with `site:reddit.com`. On that search it shows as selected, and clicking it takes you back. It's a plain link, so no request is made for you. Can be turned off in the popup.
 - **Popup search box**: click the extension icon, type a question, and open it in **Reddit Answers** or **Reddit Search** in a new tab. When you open it on a Google results page, it pre-fills that query. The last target you picked is remembered. Reddit Answers ignores `?q=` in its URL, so the popup saves the question to `chrome.storage.local` and `src/reddit-answers.js` (a content script on `reddit.com/answers`) types it into the "Ask a question" box and sends it. The first time you use Reddit Answers, Chrome asks to allow access to reddit.com; if you decline, the page still opens, but you type the question yourself. It only acts on a question saved in the last minute and clears it straight away, so visiting Reddit Answers yourself is never affected.
 - **Keyboard shortcuts**: **Alt+Shift+R** (Control+Shift+R on Mac) opens the popup with the search box focused. Two more are available but unassigned, so you can pick your own keys at `chrome://extensions/shortcuts`: "Ask Reddit Answers about the current Google search" and "Search Reddit for the current Google search". Those open Reddit straight away with the Google query. On any other page, or before reddit.com access is granted, they open the popup instead.
 - **Settings** (in the same popup): highlight in place, group at the top, or off; plus "also put them above Google's AI Overview" for the grouped mode.
@@ -63,7 +64,11 @@ From each of those, the script climbs up to the largest element that still conta
 
 ### Reddit sources in the AI Overview
 
-The AI Overview is found by its "AI Overview" heading. The script climbs from there to the largest block that doesn't take in the results column, so the source list on its right is included. Each source is a transparent link laid over a card or chip, labelled "Reddit · r/sub" (inline chips) or "<post title> - Reddit" (source cards). The card or chip underneath gets the mark: an orange bar and outline for cards, a ring for chips. Organic results inside an AI block are still never highlighted as results.
+The AI Overview is found by its heading, or by the `data-aioc` attribute Google puts on it. The script climbs from there to the largest block that doesn't take in the results column, so the source list on its right is included. Each source is a transparent link laid over a card or chip, labelled "Reddit · r/sub" (inline chips) or "<post title> - Reddit" (source cards). The card or chip underneath gets the mark: an orange bar and outline for cards, a ring for chips. Organic results inside an AI block are still never highlighted as results.
+
+The headings were read off Google's own pages in 13 languages: English, French, German, Spanish, Portuguese (Brazil), Italian, Dutch, Japanese, Korean, Polish, Indonesian, Turkish and Hindi. The "AI Mode" names in those languages are listed too, so AI Mode answers are kept apart from results. `data-aioc` doesn't depend on the language, so it covers the rest for as long as Google keeps it.
+
+The source count: Google shows a short preview of the source list and keeps the full list in the page, hidden. The script counts from the full list (the biggest list in the Overview that holds all of the preview's links), counting each entry with a link. Google's own place cards have no link, so they don't count.
 
 ### Placing the "Reddit results" section
 
@@ -80,7 +85,8 @@ The actual Google result elements are moved into the section rather than copied,
 - Only `google.com`, `google.ca`, `google.co.uk` and `google.com.au` are matched. Add more in `manifest.json`.
 - Only the main "All" tab is touched. Images, News, AI Mode and so on are skipped.
 - Results visibly jump into the section just after the page loads.
-- The AI Overview is found by its English "AI Overview" heading, so the "above the AI Overview" option and the AI Overview source marks only work with Google in English.
+- The AI Overview is recognised in 13 languages (plus `data-aioc` for the rest), but some other text matching is still English only: the smart "More from Reddit" filter (question words, "best", "vs"…) and the "Discussions and forums" block it looks for. In other languages, smart mode mostly triggers when Google already shows Reddit results.
+- The "Reddit" tab copies one of Google's own tabs to get the same look. If Google changes the tab bar, the tab may stop appearing until detection is updated.
 - The side panel's position comes from Google's current layout (`#center_col`, `#rhs`) and the 71px fixed search bar. If Google changes those, the panel may need adjusting.
 - Google changes its results markup often, so detection will need upkeep. `window.__rsg.findRedditUnits()` in DevTools shows what's being detected.
 

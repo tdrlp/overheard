@@ -24,6 +24,7 @@
     mode: "highlight", // "off" | "highlight" | "section"
     aboveAI: false, // section mode: also go above an AI Overview that sits higher up
     fetchMore: "smart", // "off" | "smart" | "always": add "More from Reddit"
+    redditTab: true, // a "Reddit" tab next to Google's All / Images / News
   };
 
   // A result's title: a heading that is (or sits inside) a link. AI answers'
@@ -46,6 +47,10 @@
   const udm = params.get("udm");
   // Only the main "All"/"Web" tabs. Images, news, shopping, AI Mode etc. are skipped.
   if (!query || params.get("tbm") || (udm && udm !== "14")) return;
+  // The "Reddit" tab's own searches: every result is Reddit, so nothing is
+  // highlighted, grouped or fetched; only the tab (shown as selected) remains.
+  const REDDIT_SITE = /(^|\s)site:(www\.)?reddit\.com(\/\S*)?(?=\s|$)/i;
+  const redditOnly = REDDIT_SITE.test(query);
 
   let settings = { ...DEFAULTS };
   const hasChrome = typeof chrome !== "undefined" && !!chrome.storage;
@@ -148,7 +153,49 @@
   // Google's AI Overview / AI Mode answers cite Reddit and can render inside the
   // results list (Google A/B tests this). They're Google's content, not a Reddit
   // result, so signals inside them are ignored.
-  const AI_LABEL = /^(AI Overview|AI Mode\b.*)$/;
+  //
+  // They're found by their heading, in the languages below (read off Google's
+  // pages with hl=<language>), and by the data-aioc attribute Google puts on the
+  // AI Overview, which doesn't depend on the language.
+  const AI_OVERVIEW_NAMES = [
+    "AI Overview", // en
+    "Aperçu généré par l'IA", // fr
+    "Übersicht mit KI", // de
+    "Vista creada con IA", // es
+    "Visão geral criada por IA", // pt-BR
+    "Overview dell'AI", // it
+    "AI-overzicht", // nl
+    "AI による概要", // ja
+    "AI 개요", // ko
+    "Przegląd od AI", // pl
+    "Ringkasan AI", // id
+    "AI Bakışı", // tr
+    "AI जवाब", // hi
+  ];
+  const AI_MODE_NAMES = [
+    "AI Mode", // en, it
+    "Mode IA", // fr
+    "KI-Modus", // de
+    "Modo IA", // es, pt-BR
+    "AI-modus", // nl
+    "AI モード", // ja
+    "AI 모드", // ko
+    "Tryb AI", // pl
+    "Mode AI", // id
+    "AI Modu", // tr
+    "एआई मोड", // hi
+  ];
+  const AI_OVERVIEW_ATTR = "[data-aioc]";
+  const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const AI_OVERVIEW_LABEL = new RegExp(`^(?:${AI_OVERVIEW_NAMES.map(escapeRe).join("|")})$`);
+  // "AI Mode" alone or followed by more words ("AI Mode replied: …").
+  const AI_MODE_LABEL = new RegExp(`^(?:${AI_MODE_NAMES.map(escapeRe).join("|")})(?![\\p{L}\\p{N}])`, "u");
+  // Google writes some of these with non-breaking hyphens and spaces ("KI‑Modus").
+  const plainText = (n) =>
+    n.textContent
+      .replace(/[‐‑]/g, "-")
+      .replace(/\s+/g, " ")
+      .trim();
 
   const PAGE_LEVEL = `${SCAN_ROOTS}, #center_col, #rcnt, #cnt, main, body`;
 
@@ -164,19 +211,20 @@
     return card;
   }
 
-  function aiLabels(doc) {
-    return [...doc.querySelectorAll("h1, h2, h3, strong, span, div")].filter(
-      (n) =>
-        n.childElementCount === 0 &&
-        AI_LABEL.test(n.textContent.trim()) &&
-        // Not the "AI Mode" tab in the search navigation bar, or our own blocks.
-        !n.closest('a[href], [role="navigation"], .rsg-section, .rsg-rail')
-    );
+  // AI answer headings. `which` picks "overview", "mode" or both.
+  function aiLabels(doc, which = "both") {
+    return [...doc.querySelectorAll("h1, h2, h3, strong, span, div")].filter((n) => {
+      if (n.childElementCount !== 0) return false;
+      const t = plainText(n);
+      const match =
+        (which !== "mode" && AI_OVERVIEW_LABEL.test(t)) || (which !== "overview" && AI_MODE_LABEL.test(t));
+      // Not the "AI Mode" tab in the search navigation bar, or our own blocks.
+      return match && !n.closest('a[href], [role="navigation"], .rsg-section, .rsg-rail, .rsg-tab');
+    });
   }
 
   function aiBlocks(doc) {
-    return aiLabels(doc)
-      .map(aiCard)
+    return [...aiLabels(doc).map(aiCard), ...doc.querySelectorAll(AI_OVERVIEW_ATTR)]
       // An AI answer never wraps the results list; if the climb got that far,
       // the label wasn't an AI answer, so ignore it rather than hide every result.
       .filter((card) => !card.matches(PAGE_LEVEL) && !card.querySelector(PAGE_LEVEL));
@@ -222,11 +270,11 @@
   const AI_SOURCE = /^Reddit\b|[-–—·|]\s*Reddit$/;
 
   // The whole AI Overview, including its source list: climb from its heading
-  // until the next step would take in the results column or the page itself.
-  // ("AI Mode" labels are left out: one sits in the header bar.)
+  // (or its data-aioc block) until the next step would take in the results
+  // column or the page itself. ("AI Mode" labels are left out: one sits in the
+  // header bar.)
   function aiRegions() {
-    const regions = aiLabels(document)
-      .filter((n) => /^AI Overview$/.test(n.textContent.trim()))
+    const regions = [...aiLabels(document, "overview"), ...document.querySelectorAll(AI_OVERVIEW_ATTR)]
       .map((n) => {
         let r = n;
         while (
@@ -242,16 +290,20 @@
     return [...new Set(regions)];
   }
 
+  function isRedditSource(a) {
+    const href = a.getAttribute("href") || "";
+    if (/^\/search\b|google\.[a-z.]+\/search/.test(href)) return false; // links to more Google searches
+    const label = (a.getAttribute("aria-label") || a.textContent).replace(/\s+/g, " ").trim();
+    return AI_SOURCE.test(label) || isRedditHost(href);
+  }
+
   // Marks each Reddit source in the AI answer. Nothing is moved; the Overview
   // keeps its own layout, and the mark is lighter than a result highlight.
   function markAISources() {
     const found = new Set();
     for (const region of aiRegions()) {
       for (const a of region.querySelectorAll("a[href]")) {
-        const href = a.getAttribute("href");
-        if (/^\/search\b|google\.[a-z.]+\/search/.test(href)) continue; // links to more Google searches
-        const label = (a.getAttribute("aria-label") || a.textContent).replace(/\s+/g, " ").trim();
-        if (!AI_SOURCE.test(label) && !isRedditHost(href)) continue;
+        if (!isRedditSource(a)) continue;
         // Google lays a transparent link over each card or chip; style what's under it.
         const target = getComputedStyle(a).position === "absolute" && a.parentElement ? a.parentElement : a;
         if (target.closest(".rsg-hit, .rsg-section, .rsg-rail") || target.querySelector(TITLE)) continue;
@@ -267,12 +319,64 @@
       const h = t.getBoundingClientRect().height;
       if (h) t.classList.toggle("rsg-ai-card", h >= 48);
     });
+    showRedditShare();
+  }
+
+  // "2 of 8 sources are from Reddit", above the Overview's source list. The
+  // shown list is the <ul> holding a marked source card. It can be a short
+  // preview: Google also keeps the full list in the page, hidden, so count from
+  // the biggest list in the Overview that holds all of the preview's links.
+  // Every entry with a link counts as a source (Google's place cards have none).
+  const shareLines = new Map(); // shown source list <ul> -> our line above it
+  const linksOf = (n) => [...n.querySelectorAll("a[href]")].map((a) => a.getAttribute("href"));
+
+  function fullSourceList(ul) {
+    const region = aiRegions().find((r) => r.contains(ul));
+    const mine = linksOf(ul);
+    let best = ul;
+    region?.querySelectorAll("ul").forEach((other) => {
+      if (other.children.length <= best.children.length) return;
+      const theirs = new Set(linksOf(other));
+      if (mine.every((h) => theirs.has(h))) best = other;
+    });
+    return best;
+  }
+
+  function showRedditShare() {
+    const lists = new Set(
+      [...document.querySelectorAll(".rsg-ai-card")].map((c) => c.closest("li")?.parentElement).filter((u) => u?.tagName === "UL")
+    );
+    shareLines.forEach((line, ul) => {
+      if (!lists.has(ul) || !ul.isConnected) {
+        line.remove();
+        shareLines.delete(ul);
+      }
+    });
+    lists.forEach((ul) => {
+      const sources = [...fullSourceList(ul).children].filter((li) => li.tagName === "LI" && li.querySelector("a[href]"));
+      const reddit = sources.filter((li) => [...li.querySelectorAll("a[href]")].some(isRedditSource)).length;
+      let line = shareLines.get(ul);
+      if (!reddit || sources.length < 2) {
+        line?.remove();
+        shareLines.delete(ul);
+        return;
+      }
+      if (!line) {
+        line = el("div", "rsg-ai-share");
+        line.append(el("span", "rsg-dot"), el("span", "rsg-ai-share-text"));
+        shareLines.set(ul, line);
+      }
+      const verb = reddit === 1 ? "is" : "are";
+      setText(line.lastChild, `${reddit} of ${sources.length} sources ${verb} from Reddit`);
+      if (line.nextElementSibling !== ul) ul.before(line);
+    });
   }
 
   function clearAISources(keep = new Set()) {
     document.querySelectorAll(".rsg-ai-src").forEach((n) => {
       if (!keep.has(n)) n.classList.remove("rsg-ai-src", "rsg-ai-card", "rsg-ai-rel");
     });
+    if (!keep.size) showRedditShare();
   }
 
   // ---------- The section: moved results (section mode) + "More from Reddit" ----------
@@ -409,7 +513,7 @@
 
   function findGoogleAI() {
     const label = [...document.querySelectorAll("h1, h2, strong, span, div")].find(
-      (n) => n.childElementCount === 0 && /^AI Overview$/i.test(n.textContent.trim()) && !n.closest(".rsg-section, .rsg-rail")
+      (n) => n.childElementCount === 0 && AI_OVERVIEW_LABEL.test(plainText(n)) && !n.closest(".rsg-section, .rsg-rail")
     );
     if (!label) return null;
     const card = aiCard(label);
@@ -730,6 +834,64 @@
     renderSection();
   }
 
+  // ---------- "Reddit" tab next to Google's All / Images / News ----------
+
+  // A plain link the user clicks: it reruns the search with site:reddit.com
+  // (or, from that search, goes back without it). No request is made for them.
+  let tab = null;
+
+  function redditTabUrl() {
+    const q = redditOnly ? query.replace(REDDIT_SITE, " ").replace(/\s+/g, " ").trim() : `${query} site:reddit.com`;
+    const url = new URL("/search", location.origin);
+    url.searchParams.set("q", q);
+    for (const k of ["hl", "gl", "lr", "safe"]) if (params.get(k)) url.searchParams.set(k, params.get(k));
+    return url.href;
+  }
+
+  function placeRedditTab() {
+    // Google's tab bar: the [role=list] holding the current tab ("All").
+    const current = document.querySelector('[role="listitem"] [aria-current="page"]');
+    const item = current?.closest('[role="listitem"]');
+    const list = item?.parentElement;
+    if (!list || list.getAttribute("role") !== "list") return;
+    if (tab?.parentElement === list) return;
+
+    // Copy a plain tab after "All" (one link, not the current one, not "More"),
+    // so ours gets Google's own styling in every theme and language.
+    const items = [...list.children];
+    const model = items
+      .slice(items.indexOf(item) + 1)
+      .find((c) => c.querySelectorAll("a[href]").length === 1 && !c.querySelector('[aria-current], [aria-haspopup], [aria-expanded]'));
+    if (!model?.textContent.trim()) return;
+
+    tab = model.cloneNode(true);
+    for (const n of [tab, ...tab.querySelectorAll("*")]) {
+      for (const { name } of [...n.attributes]) {
+        if (/^(id|jsname|jsaction|jscontroller|jsdata|data-ved|data-hveid)$/.test(name)) n.removeAttribute(name);
+      }
+    }
+    tab.classList.add("rsg-tab");
+    const link = tab.querySelector("a[href]");
+    link.href = redditTabUrl();
+    link.title = redditOnly ? "Back to all results" : "Only results from Reddit";
+    const label = [...tab.querySelectorAll("*")].reverse().find((n) => n.childElementCount === 0 && n.textContent.trim());
+    label.textContent = "Reddit";
+    label.classList.add("rsg-tab-label");
+    if (redditOnly) {
+      tab.classList.add("rsg-tab-on");
+      // Same marks Google puts on the current tab, so it's styled as selected.
+      for (const { name, value } of [...current.attributes]) {
+        if (name === "aria-current" || name === "selected") label.parentElement.setAttribute(name, value);
+      }
+    }
+    item.after(tab);
+  }
+
+  function removeRedditTab() {
+    tab?.remove();
+    tab = null;
+  }
+
   // ---------- Run + keep up with Google's lazy rendering ----------
 
   let currentMode = null;
@@ -739,7 +901,9 @@
       clearHighlight();
       currentMode = settings.mode;
     }
-    if (settings.mode !== "off") {
+    if (settings.redditTab) placeRedditTab();
+    else removeRedditTab();
+    if (settings.mode !== "off" && !redditOnly) {
       const units = findRedditUnits();
       document.documentElement.dataset.rsgCount = String(units.length + moved.size);
       if (settings.mode === "section") moveIntoSection(units);
