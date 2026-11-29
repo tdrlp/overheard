@@ -12,6 +12,8 @@ A Chrome extension (Manifest V3) that makes Reddit easier to find in Google sear
 
 Ads are never hidden or moved.
 
+Not affiliated with, or endorsed by, Reddit or Google.
+
 ## Install (unpacked, for testing)
 
 1. Open `chrome://extensions`.
@@ -88,7 +90,7 @@ The actual Google result elements are moved into the section rather than copied,
 - The AI Overview is recognised in 13 languages (plus `data-aioc` for the rest), but some other text matching is still English only: the smart "More from Reddit" filter (question words, "best", "vs"…) and the "Discussions and forums" block it looks for. In other languages, smart mode mostly triggers when Google already shows Reddit results.
 - The "Reddit" tab copies one of Google's own tabs to get the same look. If Google changes the tab bar, the tab may stop appearing until detection is updated.
 - The side panel's position comes from Google's current layout (`#center_col`, `#rhs`) and the 71px fixed search bar. If Google changes those, the panel may need adjusting.
-- Google changes its results markup often, so detection will need upkeep. `window.__rsg.findRedditUnits()` in DevTools shows what's being detected.
+- Google changes its results markup often, so detection will need upkeep. `window.__rsg.findRedditUnits()` in the DevTools Console shows what's being detected (with the Console's context set to "Reddit Surface for Google").
 
 ## Parked ideas
 
@@ -117,3 +119,16 @@ We considered putting the Reddit section in the top ad slot (`#tads`) and hiding
 - With ad blockers, or on searches without ads, the slot is empty or missing, so the placement would be inconsistent.
 
 The section now anchors to the top of the results column instead, which puts it above ads without touching them.
+
+## Contributing
+
+This is a small side project maintained on a best-effort basis. Issues and pull requests are welcome.
+
+- **Something stopped working?** Google changes its results page often, so detection breaks now and then. Open a "Detection broke" issue with the search, your Google language and country, and a screenshot. `window.__rsg.findRedditUnits()` in the DevTools Console on that page shows what the extension found (switch the Console's context menu from "top" to "Reddit Surface for Google" first).
+- **Another language:** the AI Overview and AI Mode headings live in `AI_OVERVIEW_NAMES` and `AI_MODE_NAMES` in `src/content.js`. Copy the heading exactly as Google shows it with `&hl=<language>`.
+- **Code:** plain JavaScript with no build step. Load the folder unpacked (see Install), and test on a few real searches before opening a pull request: one with an AI Overview, one with a "Discussions and forums" block, and one in grouped mode.
+- **Scope:** the extension's one job is finding Reddit's take on your search. It never hides or moves ads, and it makes no network requests beyond the ones described under "How it works". Changes that break either rule won't be merged.
+
+## License
+
+[MIT](LICENSE)
