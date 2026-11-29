@@ -1,5 +1,7 @@
 # Overheard
 
+![Overheard highlighting a Reddit result in Google search, with a "More from Reddit" side panel](.github/banner.png)
+
 See what people are talking about. Overheard is a Chrome extension (Manifest V3) that makes Reddit easier to find in Google search:
 
 - **Highlights Reddit results** in place with an orange accent and a "Reddit" badge, or **groups them into a "Reddit results" section** at the top of the results.
