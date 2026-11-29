@@ -1,9 +1,6 @@
-const DEFAULTS = { mode: "highlight", aboveAI: false, fetchMore: "smart", target: "answers" };
+import { TARGETS, REDDIT_ACCESS, ensureAnswersScript, queueAsk, googleQuery } from "../src/reddit-links.js";
 
-const TARGETS = {
-  answers: (q) => `https://www.reddit.com/answers/?q=${encodeURIComponent(q)}`,
-  search: (q) => `https://www.reddit.com/search/?q=${encodeURIComponent(q)}`,
-};
+const DEFAULTS = { mode: "highlight", aboveAI: false, fetchMore: "smart", target: "answers" };
 
 const form = document.getElementById("search");
 const q = document.getElementById("q");
@@ -11,6 +8,7 @@ const targetInputs = document.querySelectorAll('input[name="target"]');
 const modeInputs = document.querySelectorAll('input[name="mode"]');
 const aboveAI = document.getElementById("aboveAI");
 const fetchInputs = document.querySelectorAll('input[name="fetchMore"]');
+const shortcut = document.getElementById("shortcut");
 
 function syncAboveAI(mode) {
   aboveAI.disabled = mode !== "section";
@@ -28,26 +26,38 @@ chrome.storage.sync.get(DEFAULTS, (s) => {
 // Pre-fill with the Google query when the popup is opened on a results page.
 // activeTab lets us read the current tab's URL only while the user has the popup open.
 chrome.tabs.query({ active: true, currentWindow: true }, ([tab]) => {
-  try {
-    const url = new URL(tab?.url || "");
-    if (/(^|\.)google\.[a-z.]+$/.test(url.hostname) && url.pathname === "/search") {
-      const gq = url.searchParams.get("q");
-      if (gq && !q.value) {
-        q.value = gq;
-        q.select();
-      }
-    }
-  } catch {
-    /* not a URL we can read; leave the box empty */
+  const gq = googleQuery(tab?.url);
+  if (gq && !q.value) {
+    q.value = gq;
+    q.select();
   }
 });
 
-form.addEventListener("submit", (e) => {
+// Show the keyboard shortcut for this box, if one is set.
+chrome.commands.getAll((commands) => {
+  const keys = commands.find((c) => c.name === "_execute_action")?.shortcut;
+  if (keys) {
+    shortcut.textContent = `Shortcut: ${keys}. Change it at chrome://extensions/shortcuts.`;
+    shortcut.hidden = false;
+  }
+});
+
+form.addEventListener("submit", async (e) => {
   e.preventDefault();
   const text = q.value.trim();
   if (!text) return q.focus();
   const target = [...targetInputs].find((i) => i.checked)?.value || DEFAULTS.target;
-  chrome.tabs.create({ url: TARGETS[target](text) });
+  if (target === "answers") {
+    // Ask first, while the click still counts as a user gesture. Once granted,
+    // this resolves straight away with no prompt.
+    const granted = await chrome.permissions.request(REDDIT_ACCESS).catch(() => false);
+    if (granted) {
+      await ensureAnswersScript();
+      await queueAsk(text);
+    }
+    // If access is declined, Reddit Answers still opens; the question just isn't typed in.
+  }
+  await chrome.tabs.create({ url: TARGETS[target](text) });
   window.close();
 });
 

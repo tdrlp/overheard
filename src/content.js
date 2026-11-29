@@ -3,7 +3,10 @@
 //    into a "Reddit results" section at the top of the results column.
 // 2. For searches that suit Reddit, fetches Google's results for the same query
 //    plus "reddit" and adds the Reddit posts the page didn't already show, as
-//    "More from Reddit". The user's own query and results are left as they are.
+//    "More from Reddit": a sticky side panel right of the results on wide
+//    windows, or at the top of the results otherwise. The user's own query and
+//    results are left as they are.
+// 3. Marks the Reddit sources Google's AI Overview cites.
 //
 // Google's class names are obfuscated and change often, so detection leans on
 // structure and visible text (the "Reddit · r/sub" site label, cite text,
@@ -161,15 +164,18 @@
     return card;
   }
 
+  function aiLabels(doc) {
+    return [...doc.querySelectorAll("h1, h2, h3, strong, span, div")].filter(
+      (n) =>
+        n.childElementCount === 0 &&
+        AI_LABEL.test(n.textContent.trim()) &&
+        // Not the "AI Mode" tab in the search navigation bar, or our own blocks.
+        !n.closest('a[href], [role="navigation"], .rsg-section, .rsg-rail')
+    );
+  }
+
   function aiBlocks(doc) {
-    return [...doc.querySelectorAll("h1, h2, h3, strong, span, div")]
-      .filter(
-        (n) =>
-          n.childElementCount === 0 &&
-          AI_LABEL.test(n.textContent.trim()) &&
-          // Not the "AI Mode" tab in the search navigation bar, or our own section.
-          !n.closest('a[href], [role="navigation"], .rsg-section')
-      )
+    return aiLabels(doc)
       .map(aiCard)
       // An AI answer never wraps the results list; if the climb got that far,
       // the label wasn't an AI answer, so ignore it rather than hide every result.
@@ -209,6 +215,66 @@
     document.querySelectorAll(".rsg-hit").forEach((u) => u.classList.remove("rsg-hit"));
   }
 
+  // ---------- Reddit sources inside Google's AI Overview ----------
+
+  // How the Overview labels a Reddit source: "Reddit · r/buildapc" on the inline
+  // citation chips, "<post title> - Reddit" on the cards in its source list.
+  const AI_SOURCE = /^Reddit\b|[-–—·|]\s*Reddit$/;
+
+  // The whole AI Overview, including its source list: climb from its heading
+  // until the next step would take in the results column or the page itself.
+  // ("AI Mode" labels are left out: one sits in the header bar.)
+  function aiRegions() {
+    const regions = aiLabels(document)
+      .filter((n) => /^AI Overview$/.test(n.textContent.trim()))
+      .map((n) => {
+        let r = n;
+        while (
+          r.parentElement &&
+          !r.parentElement.matches(PAGE_LEVEL) &&
+          !r.parentElement.querySelector("#center_col, #rso, #rhs")
+        ) {
+          r = r.parentElement;
+        }
+        return r;
+      })
+      .filter((r) => !r.matches(PAGE_LEVEL));
+    return [...new Set(regions)];
+  }
+
+  // Marks each Reddit source in the AI answer. Nothing is moved; the Overview
+  // keeps its own layout, and the mark is lighter than a result highlight.
+  function markAISources() {
+    const found = new Set();
+    for (const region of aiRegions()) {
+      for (const a of region.querySelectorAll("a[href]")) {
+        const href = a.getAttribute("href");
+        if (/^\/search\b|google\.[a-z.]+\/search/.test(href)) continue; // links to more Google searches
+        const label = (a.getAttribute("aria-label") || a.textContent).replace(/\s+/g, " ").trim();
+        if (!AI_SOURCE.test(label) && !isRedditHost(href)) continue;
+        // Google lays a transparent link over each card or chip; style what's under it.
+        const target = getComputedStyle(a).position === "absolute" && a.parentElement ? a.parentElement : a;
+        if (target.closest(".rsg-hit, .rsg-section, .rsg-rail") || target.querySelector(TITLE)) continue;
+        found.add(target);
+      }
+    }
+    clearAISources(found);
+    found.forEach((t) => {
+      t.classList.add("rsg-ai-src");
+      if (getComputedStyle(t).position === "static") t.classList.add("rsg-ai-rel");
+      // Cards in the source list get a bar; inline chips get a ring. Hidden
+      // ones (a collapsed Overview) are sized once they're shown.
+      const h = t.getBoundingClientRect().height;
+      if (h) t.classList.toggle("rsg-ai-card", h >= 48);
+    });
+  }
+
+  function clearAISources(keep = new Set()) {
+    document.querySelectorAll(".rsg-ai-src").forEach((n) => {
+      if (!keep.has(n)) n.classList.remove("rsg-ai-src", "rsg-ai-card", "rsg-ai-rel");
+    });
+  }
+
   // ---------- The section: moved results (section mode) + "More from Reddit" ----------
 
   const moved = new Map(); // unit -> placeholder comment at its original spot
@@ -217,10 +283,21 @@
   let countEl = null;
   let noteEl = null;
   let list = null; // moved Google results
-  let more = null; // "More from Reddit" wrapper
+  let more = null; // "More from Reddit" block: in the side panel, or in the section
   let moreHead = null;
   let moreList = null;
   let moreItems = []; // fetched posts, kept so the list survives mode switches
+  let rail = null; // side panel next to the results, for "More from Reddit"
+  let railPanel = null;
+  let railCount = null;
+
+  // Matches Google's own side panel (#rhs): 76px right of the results, 372px wide.
+  // On narrower windows it may shrink to RAIL_MIN_WIDTH with a RAIL_MIN_GAP gap.
+  const RAIL_GAP = 76;
+  const RAIL_WIDTH = 372;
+  const RAIL_MIN_GAP = 40;
+  const RAIL_MIN_WIDTH = 300;
+  const RAIL_MIN_ROOM = 360; // px of results column left below Google's side panel
 
   function el(tag, cls, text) {
     const n = document.createElement(tag);
@@ -235,30 +312,104 @@
     if (node.textContent !== text) node.textContent = text;
   }
 
+  function head(titleNode, countNode, noteNode) {
+    const h = el("div", "rsg-section-head");
+    const dot = el("span", "rsg-dot");
+    dot.setAttribute("aria-hidden", "true");
+    h.append(dot, titleNode, countNode, noteNode);
+    return h;
+  }
+
   function ensureSection() {
     if (section) return;
     section = el("section", "rsg-section");
     section.setAttribute("aria-label", "Reddit results");
-
-    const head = el("div", "rsg-section-head");
-    const dot = el("span", "rsg-dot");
-    dot.setAttribute("aria-hidden", "true");
     titleEl = el("span", "rsg-section-title");
     countEl = el("span", "rsg-section-count");
     noteEl = el("span", "rsg-section-note");
-    head.append(dot, titleEl, countEl, noteEl);
-
     list = el("div", "rsg-section-list");
+    section.append(head(titleEl, countEl, noteEl), list);
+  }
+
+  function ensureMore() {
+    if (more) return;
     more = el("div", "rsg-more");
     moreHead = el("div", "rsg-more-head", "More from Reddit");
     moreList = el("div", "rsg-more-list");
     more.append(moreHead, moreList);
-    section.append(head, list, more);
+  }
+
+  function ensureRail() {
+    if (rail) return;
+    // The rail spans the results column's full height; the panel inside it is
+    // sticky, so it follows the scroll until the results end.
+    rail = el("div", "rsg-rail");
+    railPanel = el("aside", "rsg-rail-panel");
+    railPanel.setAttribute("aria-label", "More from Reddit");
+    railCount = el("span", "rsg-section-count");
+    railPanel.append(
+      head(el("span", "rsg-section-title", "More from Reddit"), railCount, el("span", "rsg-section-note", "Found by Reddit Surface"))
+    );
+    rail.append(railPanel);
+  }
+
+  // Where the side panel can go, or null to show "More from Reddit" in the
+  // results column instead: the window is too narrow for a right column, or
+  // Google's own side panel leaves too little room below it.
+  function railPlacement() {
+    const col = document.querySelector("#center_col");
+    if (!col || getComputedStyle(col).position === "static") return null;
+    const c = col.getBoundingClientRect();
+    if (!c.height) return null;
+    const room = document.documentElement.clientWidth - 8 - c.right; // space right of the results
+    let left;
+    let width;
+    let top = 0;
+    const rhs = document.querySelector("#rhs");
+    const r = rhs?.getBoundingClientRect();
+    if (r && r.width > 200 && r.height && r.left >= c.right - 1) {
+      // Line up with Google's side panel and go below its content. #rhs
+      // stretches to the column's height; its content can be much shorter.
+      left = r.left - c.left;
+      width = r.width;
+      const bottoms = [...rhs.children].map((ch) => ch.getBoundingClientRect()).filter((b) => b.height).map((b) => b.bottom);
+      const contentBottom = Math.max(r.top, ...bottoms);
+      if (contentBottom > r.top) top = contentBottom - c.top + 24;
+    } else if (room >= RAIL_GAP + RAIL_WIDTH) {
+      left = c.width + RAIL_GAP;
+      width = RAIL_WIDTH;
+    } else if (room >= RAIL_MIN_GAP + RAIL_MIN_WIDTH) {
+      left = c.width + RAIL_MIN_GAP;
+      width = Math.min(RAIL_WIDTH, room - RAIL_MIN_GAP);
+    } else {
+      return null; // window too narrow for a right column
+    }
+    if (c.height - top < RAIL_MIN_ROOM) return null;
+    return { col, left: Math.round(left), width: Math.round(width), top: Math.round(Math.max(0, top)) };
+  }
+
+  function setStyle(node, prop, value) {
+    if (node.style.getPropertyValue(prop) !== value) node.style.setProperty(prop, value);
+  }
+
+  function renderRail(spot, count) {
+    if (!spot) {
+      rail?.remove();
+      return;
+    }
+    ensureRail();
+    if (more.parentElement !== railPanel) railPanel.append(more);
+    moreHead.hidden = true;
+    setText(railCount, String(count));
+    setStyle(rail, "left", `${spot.left}px`);
+    setStyle(rail, "width", `${spot.width}px`);
+    setStyle(rail, "top", `${spot.top}px`);
+    if (rail.parentElement !== spot.col) spot.col.append(rail);
   }
 
   function findGoogleAI() {
     const label = [...document.querySelectorAll("h1, h2, strong, span, div")].find(
-      (n) => n.childElementCount === 0 && /^AI Overview$/i.test(n.textContent.trim()) && !n.closest(".rsg-section")
+      (n) => n.childElementCount === 0 && /^AI Overview$/i.test(n.textContent.trim()) && !n.closest(".rsg-section, .rsg-rail")
     );
     if (!label) return null;
     const card = aiCard(label);
@@ -271,7 +422,9 @@
   function anchorNode() {
     const col = document.querySelector("#center_col");
     if (col) {
-      const first = [...col.children].find((c) => c !== section && !/^(STYLE|SCRIPT|LINK)$/.test(c.tagName));
+      const first = [...col.children].find(
+        (c) => c !== section && c !== rail && !/^(STYLE|SCRIPT|LINK)$/.test(c.tagName)
+      );
       if (first) return first;
     }
     return document.querySelector("#rso");
@@ -324,23 +477,22 @@
     document.querySelectorAll(".rsg-emptied").forEach((b) => b.classList.remove("rsg-emptied"));
   }
 
-  // Show, hide and label the section for what it currently holds.
+  // Show, hide and label the section and the side panel for what they hold.
+  // "More from Reddit" goes in the side panel when there's room for one, and
+  // into the section (at the top of the results) when there isn't.
   function renderSection() {
     const movedCount = list ? list.children.length : 0;
-    const moreCount = settings.fetchMore === "off" ? 0 : moreItems.length;
-    if (settings.mode === "off" || movedCount + moreCount === 0) {
-      section?.remove();
-      return;
+    const moreCount = settings.mode === "off" || settings.fetchMore === "off" ? 0 : moreItems.length;
+    if (moreCount) {
+      ensureMore();
+      if (moreList.children.length !== moreItems.length) renderMoreItems();
     }
-    ensureSection();
-    if (moreList.children.length !== moreItems.length) renderMoreItems();
-    more.hidden = moreCount === 0;
-    // With moved results the section is "Reddit results" and the fetched ones get
-    // their own subheading; on its own (highlight mode) it's just "More from Reddit".
-    moreHead.hidden = movedCount === 0;
-    setText(titleEl, movedCount ? "Reddit results" : "More from Reddit");
-    setText(noteEl, movedCount ? "Moved up by Reddit Surface" : "Found by Reddit Surface");
-    setText(countEl, String(movedCount + moreCount));
+    if (more) more.hidden = moreCount === 0;
+
+    const spot = moreCount ? railPlacement() : null;
+    renderRail(spot, moreCount);
+    const inlineMore = spot ? 0 : moreCount;
+
     // Match Google's link colour for the cards we build ourselves (light/dark themes).
     // Use a regular web result's title (one with an address line), not a special
     // block's heading, which can be a different colour.
@@ -348,9 +500,21 @@
       h.closest(".rsg-hit, #rso > *")?.querySelector("cite")
     );
     const linkColor = googleTitle && getComputedStyle(googleTitle).color;
-    if (linkColor && section.style.getPropertyValue("--rsg-link") !== linkColor) {
-      section.style.setProperty("--rsg-link", linkColor);
+    if (linkColor && rail) setStyle(rail, "--rsg-link", linkColor);
+
+    if (settings.mode === "off" || movedCount + inlineMore === 0) {
+      section?.remove();
+      return;
     }
+    ensureSection();
+    if (inlineMore && more.parentElement !== section) section.append(more);
+    // With moved results the section is "Reddit results" and the fetched ones get
+    // their own subheading; on its own (highlight mode) it's just "More from Reddit".
+    if (more) moreHead.hidden = movedCount === 0 || !inlineMore;
+    setText(titleEl, movedCount ? "Reddit results" : "More from Reddit");
+    setText(noteEl, movedCount ? "Moved up by Reddit Surface" : "Found by Reddit Surface");
+    setText(countEl, String(movedCount + inlineMore));
+    if (linkColor) setStyle(section, "--rsg-link", linkColor);
     placeSection();
   }
 
@@ -562,7 +726,7 @@
       seen.push(k);
       return true;
     }).slice(0, MORE_MAX);
-    if (section) renderMoreItems();
+    if (more) renderMoreItems();
     renderSection();
   }
 
@@ -580,6 +744,9 @@
       document.documentElement.dataset.rsgCount = String(units.length + moved.size);
       if (settings.mode === "section") moveIntoSection(units);
       else applyHighlight(units);
+      markAISources();
+    } else {
+      clearAISources();
     }
     renderSection();
     maybeFetchMore();
@@ -594,6 +761,8 @@
   function start() {
     run();
     new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
+    // The side panel needs a wide enough window; re-check when it's resized.
+    window.addEventListener("resize", schedule);
   }
 
   if (hasChrome) {
@@ -616,6 +785,8 @@
   window.__rsg = {
     findRedditUnits,
     findGoogleAI,
+    aiRegions,
+    railPlacement,
     wantsMore,
     moreItems: () => moreItems,
     settings: () => settings,

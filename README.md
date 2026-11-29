@@ -3,8 +3,10 @@
 A Chrome extension (Manifest V3) that makes Reddit easier to find in Google search:
 
 - **Highlights Reddit results** in place with an orange accent and a "Reddit" badge, or **groups them into a "Reddit results" section** at the top of the results.
-- **More from Reddit**: for searches that suit Reddit (questions, "best…", "… vs …", reviews, troubleshooting, or when Google itself shows Reddit or a forum block), the extension also runs your search with "reddit" added, in the background, and adds up to 5 Reddit posts the page didn't already show. Your own query and results stay as they are. Set it to smart (default), every search, or off.
-- **Popup search box**: click the extension icon, type a question, and open it in **Reddit Answers** or **Reddit Search** in a new tab. When you open it on a Google results page, it pre-fills that query. The last target you picked is remembered.
+- **More from Reddit**: for searches that suit Reddit (questions, "best…", "… vs …", reviews, troubleshooting, or when Google itself shows Reddit or a forum block), the extension also runs your search with "reddit" added, in the background, and shows up to 5 Reddit posts the page didn't already show in a **side panel right of the results** that follows you as you scroll. Google's results keep their order. Set it to smart (default), every search, or off.
+- **Reddit sources in the AI Overview**: the Reddit posts Google's AI Overview cites get an orange outline, both the cards in its source list and the inline citation chips. Nothing in the Overview is moved.
+- **Popup search box**: click the extension icon, type a question, and open it in **Reddit Answers** or **Reddit Search** in a new tab. When you open it on a Google results page, it pre-fills that query. The last target you picked is remembered. Reddit Answers ignores `?q=` in its URL, so the popup saves the question to `chrome.storage.local` and `src/reddit-answers.js` (a content script on `reddit.com/answers`) types it into the "Ask a question" box and sends it. The first time you use Reddit Answers, Chrome asks to allow access to reddit.com; if you decline, the page still opens, but you type the question yourself. It only acts on a question saved in the last minute and clears it straight away, so visiting Reddit Answers yourself is never affected.
+- **Keyboard shortcuts**: **Alt+Shift+R** (Control+Shift+R on Mac) opens the popup with the search box focused. Two more are available but unassigned, so you can pick your own keys at `chrome://extensions/shortcuts`: "Ask Reddit Answers about the current Google search" and "Search Reddit for the current Google search". Those open Reddit straight away with the Google query. On any other page, or before reddit.com access is granted, they open the popup instead.
 - **Settings** (in the same popup): highlight in place, group at the top, or off; plus "also put them above Google's AI Overview" for the grouped mode.
 
 Ads are never hidden or moved.
@@ -26,9 +28,16 @@ Google results page
                                    and fetches "More from Reddit" (same-origin request to /search)
  popup/                            search box (opens reddit.com/answers or /search in a new tab)
                                    + settings, saved in chrome.storage.sync
+ src/background.js                 keyboard shortcuts that open Reddit without the popup
+ src/reddit-links.js               Reddit URLs and the Reddit Answers handoff, shared by both
+ src/reddit-answers.js             types the question into Reddit Answers (registered once access is granted)
 ```
 
-Permissions: `storage` for settings. `activeTab` is only used to read the current Google query to pre-fill the popup's search box, and only while you have the popup open.
+Permissions:
+
+- `storage` for settings and the Reddit Answers handoff.
+- `activeTab` only to read the current Google query to pre-fill the popup's search box, and only while you have the popup open.
+- `reddit.com` access is **optional** (`optional_host_permissions`), so installing the extension shows no Reddit warning. The popup requests it the first time you send a question to Reddit Answers, then registers `src/reddit-answers.js` with `chrome.scripting` (hence the `scripting` permission, which shows no warning on its own). The script only types the question you sent from the popup. You can remove the access again under the extension's "Site access" in `chrome://extensions`.
 
 Network: the only request the extension makes is the "More from Reddit" search, sent from the Google page to Google itself (`/search?q=<your query> reddit`, same language settings), so no new party sees your query. It runs at most once per results page, results are cached for the browser session, and if Google answers with its "unusual traffic" check the extension stops fetching for 30 minutes.
 
@@ -37,7 +46,8 @@ Network: the only request the extension makes is the "More from Reddit" search, 
 1. **Should this search get more Reddit?** Skipped when the query already mentions reddit or uses `site:`, and in smart mode for clearly factual or navigational searches (weather, scores, "near me", log in, maths, a web address, definitions). Otherwise it runs if the query looks like a question or opinion search (`?`, "is/are/should…", "how to", "why does", "best", "vs", "review", "worth it", "not working", "budget"…), or if Google already shows a Reddit result or a "Discussions and forums" / "What people are saying" block.
 2. **Fetch:** the same Google search with "reddit" added, parsed with the same Reddit detection as the page.
 3. **Merge:** posts already on the page are dropped (titles compared, allowing for Google's "..." truncation), and up to 5 are shown with their subreddit and activity ("20+ comments · 5 years ago"). Links are Google's own result links.
-4. **Show:** inside the "Reddit results" section in grouped mode, or as its own "More from Reddit" box at the top of the results in highlight mode.
+4. **Show:** in a side panel right of the results, in both modes. It lines up with Google's own side panel (76px right of the results, 372px wide, shrinking to 300px with a 40px gap on medium-width windows). It starts level with the top of the results, below the AI Overview, and sticks just under Google's fixed search bar until the results end. When Google shows its own side panel (a place, product or person), ours goes below it.
+5. **Fallback:** when the window is too narrow for a right column, or Google's side panel leaves less than 360px below it, the posts go to the top of the results instead: inside the "Reddit results" section in grouped mode, or as their own "More from Reddit" box in highlight mode. This is re-checked when the window is resized.
 
 Automated requests to Google's results pages are a grey area under Google's terms, even when a person's own search triggers them, which is why it's limited to one request per page with a cooldown.
 
@@ -50,6 +60,10 @@ Google's result links are now often opaque redirects (`/goto?url=CAES…`), so t
 - any direct `reddit.com` link, for layouts that still use plain links
 
 From each of those, the script climbs up to the largest element that still contains exactly one result title. That gives the result card, so grouped blocks highlight item by item. A bare "Reddit" label only counts when the card has a real `<h3>` title, which filters out the source chips in Google's own summary blocks.
+
+### Reddit sources in the AI Overview
+
+The AI Overview is found by its "AI Overview" heading. The script climbs from there to the largest block that doesn't take in the results column, so the source list on its right is included. Each source is a transparent link laid over a card or chip, labelled "Reddit · r/sub" (inline chips) or "<post title> - Reddit" (source cards). The card or chip underneath gets the mark: an orange bar and outline for cards, a ring for chips. Organic results inside an AI block are still never highlighted as results.
 
 ### Placing the "Reddit results" section
 
@@ -66,14 +80,15 @@ The actual Google result elements are moved into the section rather than copied,
 - Only `google.com`, `google.ca`, `google.co.uk` and `google.com.au` are matched. Add more in `manifest.json`.
 - Only the main "All" tab is touched. Images, News, AI Mode and so on are skipped.
 - Results visibly jump into the section just after the page loads.
-- The AI Overview is found by its English "AI Overview" heading, so the "above the AI Overview" option only works with Google in English.
+- The AI Overview is found by its English "AI Overview" heading, so the "above the AI Overview" option and the AI Overview source marks only work with Google in English.
+- The side panel's position comes from Google's current layout (`#center_col`, `#rhs`) and the 71px fixed search bar. If Google changes those, the panel may need adjusting.
 - Google changes its results markup often, so detection will need upkeep. `window.__rsg.findRedditUnits()` in DevTools shows what's being detected.
 
 ## Parked ideas
 
 ### Reddit search panel (blocked: needs official API access)
 
-A "From Reddit search" panel above the Google results, listing posts from Reddit's own search. It was built in the first commit (`bc1082c`, see `src/background.js` there) and fetched `reddit.com/search.json` using the user's Reddit login.
+A "From Reddit search" panel above the Google results, listing posts from Reddit's own search. It was built in the first commit (`bc1082c`, see that commit's `src/background.js`, since replaced) and fetched `reddit.com/search.json` using the user's Reddit login.
 
 It didn't work: Reddit answers `search.json` with "You've been blocked by network security" (HTTP 403), even in a normal Chrome tab and even when logged in. Reading Reddit's HTML search page instead would work, but scraping it goes against Reddit's terms. The proper route is Reddit's official Data API, which requires Reddit's approval for new apps.
 
