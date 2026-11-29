@@ -92,34 +92,6 @@ The actual Google result elements are moved into the section rather than copied,
 - The side panel's position comes from Google's current layout (`#center_col`, `#rhs`) and the 71px fixed search bar. If Google changes those, the panel may need adjusting.
 - Google changes its results markup often, so detection will need upkeep. `window.__rsg.findRedditUnits()` in the DevTools Console shows what's being detected (with the Console's context set to "Overheard").
 
-## Parked ideas
-
-### Reddit search panel (blocked: needs official API access)
-
-A "From Reddit search" panel above the Google results, listing posts from Reddit's own search. It was built in the first commit (`bc1082c`, see that commit's `src/background.js`, since replaced) and fetched `reddit.com/search.json` using the user's Reddit login.
-
-It didn't work: Reddit answers `search.json` with "You've been blocked by network security" (HTTP 403), even in a normal Chrome tab and even when logged in. Reading Reddit's HTML search page instead would work, but scraping it goes against Reddit's terms. The proper route is Reddit's official Data API, which requires Reddit's approval for new apps.
-
-### Google AI / Reddit Answers toggle
-
-The plan is a switch above Google's AI Overview that swaps it for **Reddit Answers** (Reddit's own AI search) for the same query.
-
-What we know so far:
-
-- Reddit Answers has no public API.
-- `reddit.com/answers/?q=…` sends `X-Frame-Options: SAMEORIGIN`, so it can't be embedded as-is. A `declarativeNetRequest` rule could remove that header for frames loaded inside Google pages. It's still unproven whether Reddit's page works in a frame (code that blocks framing, the login cookie in a cross-site frame, availability by region). Removing those headers is also the part most likely to draw extra Chrome Web Store review.
-- A plain link to Reddit Answers adds little value. The fallback would be our own summary of the top Reddit threads, made with an LLM.
-- Google's AI Overview sits outside `#center_col`. The reliable way to find it is its "AI Overview" heading text (English only).
-
-### Decided against: replacing ads
-
-We considered putting the Reddit section in the top ad slot (`#tads`) and hiding sponsored results. We dropped it because:
-
-- Hiding ads would be a second purpose under the Chrome Web Store's single-purpose rule, and would draw extra scrutiny.
-- With ad blockers, or on searches without ads, the slot is empty or missing, so the placement would be inconsistent.
-
-The section now anchors to the top of the results column instead, which puts it above ads without touching them.
-
 ## Contributing
 
 This is a small side project maintained on a best-effort basis. Issues and pull requests are welcome.
