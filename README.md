@@ -1,6 +1,6 @@
-# Reddit Surface for Google
+# Overheard
 
-A Chrome extension (Manifest V3) that makes Reddit easier to find in Google search:
+See what people are talking about. Overheard is a Chrome extension (Manifest V3) that makes Reddit easier to find in Google search:
 
 - **Highlights Reddit results** in place with an orange accent and a "Reddit" badge, or **groups them into a "Reddit results" section** at the top of the results.
 - **More from Reddit**: for searches that suit Reddit (questions, "best…", "… vs …", reviews, troubleshooting, or when Google itself shows Reddit or a forum block), the extension also runs your search with "reddit" added, in the background, and shows up to 5 Reddit posts the page didn't already show in a **side panel right of the results** that follows you as you scroll. Google's results keep their order. Set it to smart (default), every search, or off.
@@ -12,7 +12,7 @@ A Chrome extension (Manifest V3) that makes Reddit easier to find in Google sear
 
 Ads are never hidden or moved.
 
-Not affiliated with, or endorsed by, Reddit or Google.
+Not affiliated with, or endorsed by, Reddit or Google. Reddit is a trademark of Reddit Inc., and Google is a trademark of Google LLC.
 
 ## Install (unpacked, for testing)
 
@@ -90,7 +90,7 @@ The actual Google result elements are moved into the section rather than copied,
 - The AI Overview is recognised in 13 languages (plus `data-aioc` for the rest), but some other text matching is still English only: the smart "More from Reddit" filter (question words, "best", "vs"…) and the "Discussions and forums" block it looks for. In other languages, smart mode mostly triggers when Google already shows Reddit results.
 - The "Reddit" tab copies one of Google's own tabs to get the same look. If Google changes the tab bar, the tab may stop appearing until detection is updated.
 - The side panel's position comes from Google's current layout (`#center_col`, `#rhs`) and the 71px fixed search bar. If Google changes those, the panel may need adjusting.
-- Google changes its results markup often, so detection will need upkeep. `window.__rsg.findRedditUnits()` in the DevTools Console shows what's being detected (with the Console's context set to "Reddit Surface for Google").
+- Google changes its results markup often, so detection will need upkeep. `window.__rsg.findRedditUnits()` in the DevTools Console shows what's being detected (with the Console's context set to "Overheard").
 
 ## Parked ideas
 
@@ -124,7 +124,7 @@ The section now anchors to the top of the results column instead, which puts it 
 
 This is a small side project maintained on a best-effort basis. Issues and pull requests are welcome.
 
-- **Something stopped working?** Google changes its results page often, so detection breaks now and then. Open a "Detection broke" issue with the search, your Google language and country, and a screenshot. `window.__rsg.findRedditUnits()` in the DevTools Console on that page shows what the extension found (switch the Console's context menu from "top" to "Reddit Surface for Google" first).
+- **Something stopped working?** Google changes its results page often, so detection breaks now and then. Open a "Detection broke" issue with the search, your Google language and country, and a screenshot. `window.__rsg.findRedditUnits()` in the DevTools Console on that page shows what the extension found (switch the Console's context menu from "top" to "Overheard" first).
 - **Another language:** the AI Overview and AI Mode headings live in `AI_OVERVIEW_NAMES` and `AI_MODE_NAMES` in `src/content.js`. Copy the heading exactly as Google shows it with `&hl=<language>`.
 - **Code:** plain JavaScript with no build step. Load the folder unpacked (see Install), and test on a few real searches before opening a pull request: one with an AI Overview, one with a "Discussions and forums" block, and one in grouped mode.
 - **Scope:** the extension's one job is finding Reddit's take on your search. It never hides or moves ads, and it makes no network requests beyond the ones described under "How it works". Changes that break either rule won't be merged.

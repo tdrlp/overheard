@@ -452,7 +452,7 @@
     railPanel.setAttribute("aria-label", "More from Reddit");
     railCount = el("span", "rsg-section-count");
     railPanel.append(
-      head(el("span", "rsg-section-title", "More from Reddit"), railCount, el("span", "rsg-section-note", "Found by Reddit Surface"))
+      head(el("span", "rsg-section-title", "More from Reddit"), railCount, el("span", "rsg-section-note", "Found by Overheard"))
     );
     rail.append(railPanel);
   }
@@ -616,7 +616,7 @@
     // their own subheading; on its own (highlight mode) it's just "More from Reddit".
     if (more) moreHead.hidden = movedCount === 0 || !inlineMore;
     setText(titleEl, movedCount ? "Reddit results" : "More from Reddit");
-    setText(noteEl, movedCount ? "Moved up by Reddit Surface" : "Found by Reddit Surface");
+    setText(noteEl, movedCount ? "Moved up by Overheard" : "Found by Overheard");
     setText(countEl, String(movedCount + inlineMore));
     if (linkColor) setStyle(section, "--rsg-link", linkColor);
     placeSection();

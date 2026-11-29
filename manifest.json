@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Reddit Surface for Google",
+  "name": "Overheard",
   "version": "0.7.0",
-  "description": "Highlights Reddit results on Google or groups them at the top, and searches Reddit Answers or Reddit Search from the toolbar.",
+  "description": "See what people are talking about. Highlights Reddit results in Google search, and asks Reddit Answers from the toolbar.",
   "permissions": ["storage", "activeTab", "scripting"],
   "optional_host_permissions": ["https://www.reddit.com/*"],
   "content_scripts": [
@@ -20,13 +20,13 @@
   ],
   "background": { "service_worker": "src/background.js", "type": "module" },
   "action": {
-    "default_title": "Reddit Surface",
+    "default_title": "Overheard",
     "default_popup": "popup/popup.html"
   },
   "commands": {
     "_execute_action": {
       "suggested_key": { "default": "Alt+Shift+R", "mac": "MacCtrl+Shift+R" },
-      "description": "Open the Reddit Surface search box"
+      "description": "Open the Overheard search box"
     },
     "ask-answers": { "description": "Ask Reddit Answers about the current Google search" },
     "search-reddit": { "description": "Search Reddit for the current Google search" }

@@ -47,7 +47,7 @@ body:
     id: debug
     attributes:
       label: Optional: what the extension found
-      description: On the results page, open DevTools (F12) → Console, switch the context menu at the top of the Console from "top" to "Reddit Surface for Google", run `window.__rsg.findRedditUnits()` and paste or screenshot the result.
+      description: On the results page, open DevTools (F12) → Console, switch the context menu at the top of the Console from "top" to "Overheard", run `window.__rsg.findRedditUnits()` and paste or screenshot the result.
   - type: input
     id: version
     attributes:

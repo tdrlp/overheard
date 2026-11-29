@@ -12,7 +12,7 @@
   const KEY = "rsgPendingAsk";
   const MAX_AGE_MS = 60 * 1000;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const log = (...a) => console.debug("[Reddit Surface]", ...a);
+  const log = (...a) => console.debug("[Overheard]", ...a);
 
   let pending;
   try {
