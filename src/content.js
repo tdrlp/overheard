@@ -576,7 +576,23 @@
     const ph = moved.get(u);
     if (ph?.parentNode) ph.parentNode.replaceChild(u, ph);
     moved.delete(u);
-    u.classList.remove("rsg-hit");
+    u.classList.remove("rsg-hit", "rsg-tile");
+  }
+
+  // Cards from a carousel (Top stories, Perspectives) have a fixed width. In the
+  // section they sit side by side, like in Google's carousel, instead of one per
+  // row with empty space beside them.
+  // As many columns as fit (180px min), but no more than there are cards, so
+  // two cards share the row instead of leaving an empty third column.
+  const TILE_MIN = 180;
+  const TILE_GAP = 12;
+  function markTiles() {
+    if (!list) return;
+    const tiles = list.querySelectorAll(":scope > .rsg-tile").length;
+    list.classList.toggle("rsg-has-tiles", tiles > 0);
+    if (!tiles) return;
+    const fit = Math.max(1, Math.floor((list.clientWidth + TILE_GAP) / (TILE_MIN + TILE_GAP)));
+    setStyle(list, "--rsg-cols", String(Math.min(tiles, fit || 3)));
   }
 
   function moveIntoSection(units) {
@@ -584,6 +600,11 @@
     const fresh = units.filter(
       (u) => !moved.has(u) && !unmovable.has(u) && !u.closest(".rsg-section") && isShown(u)
     );
+    // Measured before moving: in the section a regular result fills the row anyway.
+    const rowWidth = document.querySelector("#rso")?.clientWidth || 0;
+    fresh.forEach((u) => {
+      if (u.getBoundingClientRect().width < rowWidth * 0.6) u.classList.add("rsg-tile");
+    });
     fresh.forEach((u) => {
       const ph = document.createComment("rsg-moved");
       u.parentNode.insertBefore(ph, u);
@@ -607,6 +628,7 @@
 
   function restoreMoved() {
     [...moved.keys()].forEach(putBack);
+    markTiles();
     document.querySelectorAll(".rsg-emptied").forEach((b) => b.classList.remove("rsg-emptied"));
   }
 
@@ -649,6 +671,7 @@
     setText(countEl, String(movedCount + inlineMore));
     if (linkColor) setStyle(section, "--rsg-link", linkColor);
     placeSection();
+    markTiles();
   }
 
   // ---------- "More from Reddit": fetch Google's results for the query + "reddit" ----------

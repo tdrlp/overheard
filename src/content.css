@@ -5,7 +5,8 @@
 }
 
 /* ---- Highlight mode: Reddit results stay in place ---- */
-.rsg-hit {
+/* (Carousel cards moved into the section, .rsg-tile, keep Google's own card look.) */
+.rsg-hit:not(.rsg-tile) {
   position: relative;
   background: var(--rsg-tint) !important;
   box-shadow: inset 3px 0 0 var(--rsg-orange);
@@ -14,7 +15,7 @@
   margin-left: -16px !important;
   margin-bottom: 8px;
 }
-.rsg-hit::after {
+.rsg-hit:not(.rsg-tile)::after {
   content: "Reddit";
   position: absolute;
   top: 8px;
@@ -74,7 +75,7 @@
 .rsg-section-note { margin-left: auto; font-size: 12px; opacity: 0.6; }
 
 /* Results inside the section: the section already says "Reddit". */
-.rsg-section .rsg-hit {
+.rsg-section .rsg-hit:not(.rsg-tile) {
   background: none !important;
   box-shadow: none;
   border-radius: 0;
@@ -82,8 +83,16 @@
   margin: 0 !important;
   border-top: 1px solid var(--rsg-border);
 }
-.rsg-section .rsg-hit:first-child { border-top: 0; padding-top: 0 !important; }
+.rsg-section .rsg-hit:not(.rsg-tile):first-child { border-top: 0; padding-top: 0 !important; }
 .rsg-section .rsg-hit::after { content: none; }
+/* Carousel cards keep their own look and fill the row, several per row. */
+.rsg-section-list.rsg-has-tiles {
+  display: grid;
+  grid-template-columns: repeat(var(--rsg-cols, 3), minmax(0, 1fr));
+  gap: 12px;
+}
+.rsg-section-list.rsg-has-tiles > :not(.rsg-tile) { grid-column: 1 / -1; }
+.rsg-section .rsg-hit.rsg-tile { width: auto !important; min-width: 0; margin: 0 !important; }
 
 /* ---- "More from Reddit": posts fetched by the extension ---- */
 .rsg-more[hidden], .rsg-more-head[hidden] { display: none; }
