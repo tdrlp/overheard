@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Overheard",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "See what people are talking about. Highlights Reddit results in Google search, and asks Reddit Answers from the toolbar.",
   "permissions": ["storage", "activeTab", "scripting"],
   "optional_host_permissions": ["https://www.reddit.com/*"],

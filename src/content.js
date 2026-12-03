@@ -559,9 +559,31 @@
     });
   }
 
+  // Whether a result's title is on screen: Google keeps some results in the page
+  // without showing them (a carousel's off-screen cards, copies for another
+  // layout), and moving those would leave empty rows in the section.
+  function isShown(unit) {
+    const t = unit.querySelector(TITLE);
+    if (!t || !t.textContent.trim()) return false;
+    const r = t.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) return false;
+    return t.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) ?? true;
+  }
+
+  const unmovable = new WeakSet(); // results that only render inside Google's own block
+
+  function putBack(u) {
+    const ph = moved.get(u);
+    if (ph?.parentNode) ph.parentNode.replaceChild(u, ph);
+    moved.delete(u);
+    u.classList.remove("rsg-hit");
+  }
+
   function moveIntoSection(units) {
     ensureSection();
-    const fresh = units.filter((u) => !moved.has(u) && !u.closest(".rsg-section"));
+    const fresh = units.filter(
+      (u) => !moved.has(u) && !unmovable.has(u) && !u.closest(".rsg-section") && isShown(u)
+    );
     fresh.forEach((u) => {
       const ph = document.createComment("rsg-moved");
       u.parentNode.insertBefore(ph, u);
@@ -569,15 +591,22 @@
       u.classList.add("rsg-hit");
       list.append(u);
     });
+    // Some cards get their layout from the block they sit in, and render empty
+    // once moved out of it. Leave those where Google put them. (The section has
+    // to be on the page to tell; renderSection removes it again if it ends up empty.)
+    if (fresh.length && placeSection()) {
+      fresh.forEach((u) => {
+        if (!isShown(u)) {
+          putBack(u);
+          unmovable.add(u);
+        }
+      });
+    }
     if (fresh.length) hideEmptiedBlocks();
   }
 
   function restoreMoved() {
-    moved.forEach((ph, u) => {
-      if (ph.parentNode) ph.parentNode.replaceChild(u, ph);
-      u.classList.remove("rsg-hit");
-    });
-    moved.clear();
+    [...moved.keys()].forEach(putBack);
     document.querySelectorAll(".rsg-emptied").forEach((b) => b.classList.remove("rsg-emptied"));
   }
 
